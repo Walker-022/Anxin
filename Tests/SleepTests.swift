@@ -66,6 +66,48 @@ final class SleepTests: XCTestCase {
         XCTAssertNil(sleep.spread)
     }
 
+    func testEveryCombinationOfSimultaneousStages() {
+        let phases = SleepPhase.allCases
+        for mask in 0..<(1 << phases.count) {
+            let active = Set(phases.filter { mask & (1 << $0.rawValue) != 0 })
+            let samples = active.map { sample(100, 200, $0) }
+            let result = SleepAnalysis.summarize(samples + samples, in: window)
+            let specific = active.intersection([.core, .deep, .rem])
+            if active.isEmpty {
+                XCTAssertTrue(result.seconds.isEmpty)
+            } else if active.contains(.awake) {
+                XCTAssertEqual(result.seconds, [.awake: 100])
+            } else if specific.count == 1, let phase = specific.first {
+                XCTAssertEqual(result.seconds, [phase: 100])
+            } else {
+                XCTAssertEqual(result.seconds, [.unspecified: 100])
+            }
+        }
+    }
+
+    func testBatchMatchesIndividualWindowsDuringClockChanges() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let anchor = try XCTUnwrap(cal.date(from: DateComponents(year: 2025, month: 3, day: 9)))
+        let dates = try (-7...6).map { try XCTUnwrap(cal.date(byAdding: .day, value: $0, to: anchor)) }
+        let boundary = try XCTUnwrap(SleepAnalysis.window(for: anchor, calendar: cal)).end
+        func interval(_ a: Double, _ b: Double, _ phase: SleepPhase) -> SleepSample {
+            SleepSample(start: boundary.addingTimeInterval(a), end: boundary.addingTimeInterval(b), phase: phase)
+        }
+        let samples = [interval(0, 3600, .deep), interval(-3600, 0, .rem),
+                       interval(-90000, 96000, .unspecified), interval(-600, 120, .awake),
+                       interval(100, 10, .core), interval(850000, 860000, .deep)]
+        let results = try SleepAnalysis.daily(samples, dates: dates, calendar: cal)
+        for day in dates {
+            let window = try XCTUnwrap(SleepAnalysis.window(for: day, calendar: cal))
+            let expected = SleepAnalysis.summarize(samples, in: window)
+            XCTAssertEqual(results[day]?.seconds ?? [:], expected.seconds)
+        }
+        XCTAssertEqual(results[anchor]?.seconds[.rem], 3000)
+        XCTAssertNil(results[anchor]?.seconds[.deep])
+        XCTAssertTrue(try SleepAnalysis.daily(samples, dates: [], calendar: cal).isEmpty)
+    }
+
     func testLocalEveningWindowsRespectDST() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))

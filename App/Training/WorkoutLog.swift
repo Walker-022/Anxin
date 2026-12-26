@@ -206,7 +206,8 @@ private struct RestBanner: View {
     let change: (Int) -> Void
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { clock in
+        // Text renders its own countdown. Only rebuild the banner at expiry.
+        TimelineView(.explicit([Date.now, max(Date.now, end)])) { clock in
             HStack {
                 if clock.date < end {
                     Label("休息", systemImage: "timer")

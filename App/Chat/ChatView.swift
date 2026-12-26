@@ -222,8 +222,8 @@ struct ChatView: View {
         focused = false
         if online {
             let turns = messages.reversed().lazy.compactMap { item -> ChatLogic.Turn? in
-                guard let answer = item.answer else { return nil }
-                return ChatLogic.Turn(question: item.question, answer: answer)
+                ChatLogic.historyTurn(online: item.online, date: item.date, before: retry?.date,
+                                      question: item.question, answer: item.answer)
             }.prefix(ChatLogic.historyLimit)
             proposal = ChatProposal(question: question, retryToken: retry?.token, history: Array(turns.reversed()))
         } else {
@@ -261,8 +261,8 @@ private struct ConsentView: View {
                 }
                 if !proposal.history.isEmpty {
                     Section {
-                        Toggle("附上最近 \(proposal.history.count) 轮对话", isOn: $includeHistory)
-                        DisclosureGroup("检查对话内容") {
+                        Toggle("附上最近 \(proposal.history.count) 轮在线对话", isOn: $includeHistory)
+                        DisclosureGroup("检查在线对话内容") {
                             ForEach(proposal.history.indices, id: \.self) { index in
                                 let turn = proposal.history[index]
                                 VStack(alignment: .leading, spacing: 8) {

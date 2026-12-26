@@ -39,6 +39,26 @@ final class ChatTests: XCTestCase {
         XCTAssertNil(try JSONDecoder().decode(ChatLogic.Response.self, from: Data(empty.utf8)).text)
     }
 
+    func testOfflineMemoryDumpCannotEnterCloudHistory() {
+        let secret = "只有本机能看到的备注"
+        let answer = ChatLogic.offline(question: "你记得什么", memories: [secret])
+        XCTAssertTrue(answer.contains(secret))
+        XCTAssertNil(ChatLogic.historyTurn(online: false, date: .now, before: nil,
+                                           question: "你记得什么", answer: answer))
+    }
+
+    func testRetryExcludesLaterAndIncompleteConversations() {
+        let retry = Date(timeIntervalSinceReferenceDate: 10)
+        func turn(_ delta: Double, _ answer: String?) -> ChatLogic.Turn? {
+            ChatLogic.historyTurn(online: true, date: retry.addingTimeInterval(delta), before: retry,
+                                  question: "问题", answer: answer)
+        }
+        XCTAssertNil(turn(1, "后来"))
+        XCTAssertNil(turn(0, "同时"))
+        XCTAssertNil(turn(-1, nil))
+        XCTAssertEqual(turn(-1, "之前")?.answer, "之前")
+    }
+
     func testOfflinePersonalizationAndSafety() {
         XCTAssertTrue(ChatLogic.offline(question: "如何增肌", memories: ["居家训练"]).contains("靠墙俯卧撑"))
         XCTAssertTrue(ChatLogic.offline(question: "推荐午餐", memories: ["素食"]).contains("鹰嘴豆"))

@@ -197,13 +197,7 @@ private actor HealthReader {
                 }
                 return SleepSample(start: record.startDate, end: min(record.endDate, now), phase: phase)
             }
-            var values: [Date: SleepSummary] = [:]
-            for date in dates {
-                try Task.checkCancellation()
-                guard let interval = SleepAnalysis.window(for: date, calendar: calendar) else { continue }
-                let summary = SleepAnalysis.summarize(samples, in: interval)
-                if summary.asleepSeconds > 0 { values[date] = summary }
-            }
+            let values = try SleepAnalysis.daily(samples, dates: dates, calendar: calendar)
             return Readings(values: values)
         } catch {
             return Readings(error: error)

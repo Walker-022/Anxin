@@ -12,6 +12,13 @@ enum ChatLogic {
         let answer: String
     }
 
+    // Offline replies can quote every private memory. They must never enter cloud history.
+    static func historyTurn(online: Bool, date: Date, before: Date?, question: String, answer: String?) -> Turn? {
+        guard online, let answer, !answer.isEmpty else { return nil }
+        if let before, date >= before { return nil }
+        return Turn(question: question, answer: answer)
+    }
+
     struct Line: Codable, Equatable, Sendable {
         let role: String
         let content: String
