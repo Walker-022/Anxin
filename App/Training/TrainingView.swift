@@ -174,8 +174,8 @@ struct TrainingView: View {
         // Decode a bounded history only when opening the log, never while scrolling.
         for session in sessions.prefix(20) {
             guard let prior = try? WorkoutData.decode(session.details) else { continue }
-            for move in prior where !move.sets.isEmpty && previous[move.name] == nil {
-                previous[move.name] = move
+            for move in prior where !move.sets.isEmpty && previous[move.historyKey] == nil {
+                previous[move.historyKey] = move
             }
         }
         modal = .train(draft, moves, previous)

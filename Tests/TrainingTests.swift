@@ -58,3 +58,39 @@ final class TrainingTests: XCTestCase {
         XCTAssertEqual(week.map { $0.volume }, [3, 0, 0, 0, 0, 0, 105])
     }
 }
+
+extension TrainingTests {
+    func testRevisedGoalsDoNotInheritOldWeightAdvice() throws {
+        let previous = LiftingMove(name: "Press", goal: 2, sets: [top, good])
+        XCTAssertEqual(previous.nextStep, .addWeight)
+        var plan = LiftingMove(name: " press ", goal: 3)
+        XCTAssertEqual(try XCTUnwrap(plan.comparedWith(previous)).nextStep, .complete)
+        plan.goal = 2
+        plan.upper = 15
+        XCTAssertEqual(try XCTUnwrap(plan.comparedWith(previous)).nextStep, .addReps)
+        plan.lower = 14
+        XCTAssertEqual(try XCTUnwrap(plan.comparedWith(previous)).nextStep, .ease)
+        XCTAssertNil(LiftingMove(name: "Squat").comparedWith(previous))
+        XCTAssertTrue(plan.sets.isEmpty)
+    }
+
+    func testDeletingOlderSetPreservesCurrentRest() {
+        let rest = TrainingRest(until: .now, setID: good.id)
+        let remaining = [LiftingMove(name: "卧推", sets: [good])]
+        XCTAssertEqual(rest.afterDeleting(top.id, remaining: remaining), rest)
+        XCTAssertNil(rest.afterDeleting(good.id, remaining: [LiftingMove(name: "卧推", sets: [top])]))
+        let legacy = TrainingRest(until: rest.until, setID: nil)
+        XCTAssertEqual(legacy.afterDeleting(top.id, remaining: remaining), legacy)
+        XCTAssertNil(legacy.afterDeleting(top.id, remaining: [LiftingMove(name: "卧推")]))
+    }
+
+    func testExtendingAndStoppingRestAfterResume() throws {
+        let now = Date(timeIntervalSinceReferenceDate: 1000)
+        let expired = TrainingRest(until: now.addingTimeInterval(-90), setID: top.id)
+        let restarted = try XCTUnwrap(expired.extended(by: 30, now: now))
+        XCTAssertEqual(restarted.until, now.addingTimeInterval(30))
+        XCTAssertEqual(restarted.setID, top.id)
+        XCTAssertEqual(restarted.extended(by: 30, now: now)?.until, now.addingTimeInterval(60))
+        XCTAssertNil(restarted.extended(by: 0, now: now))
+    }
+}

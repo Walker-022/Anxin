@@ -82,10 +82,10 @@ struct WorkoutLog: View {
                     MoveEditor(initial: LiftingMove(name: "")) { move in
                         let updated = moves + [move]
                         guard TrainingMath.valid(updated) else { throw WorkoutData.duplicate }
-                        try persist(updated, deadline: draft.restUntil)
+                        try persist(updated, rest: draft.activeRest)
                     }
                 case .log(let move, let entry):
-                    SetEditor(move: move, editing: entry, previous: previous[move.name]?.sets.last) { newSet in
+                    SetEditor(move: move, editing: entry, previous: previous[move.historyKey]?.sets.last) { newSet in
                         try record(newSet, for: move, replacing: entry)
                     }
                 case .finish:
@@ -108,10 +108,12 @@ struct WorkoutLog: View {
         Section {
             VStack(alignment: .leading, spacing: 6) {
                 Text(move.target).font(.subheadline.weight(.medium))
-                if let last = previous[move.name], let old = last.sets.last {
+                if let last = previous[move.historyKey], let old = last.sets.last {
                     Text("上次末组 · \(trainingNumber(old.kilograms)) kg × \(old.reps) 次")
                         .font(.caption)
-                    Text(last.advice).font(.caption).foregroundStyle(.secondary)
+                    if let comparison = move.comparedWith(last) {
+                        Text(comparison.advice).font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
             ForEach(move.sets) { entry in
@@ -138,9 +140,9 @@ struct WorkoutLog: View {
         }
     }
 
-    private func persist(_ updated: [LiftingMove], deadline: Date?) throws {
+    private func persist(_ updated: [LiftingMove], rest: TrainingRest?) throws {
         draft.details = try WorkoutData.encode(updated)
-        draft.restUntil = deadline
+        draft.activeRest = rest
         try WorkoutData.save(context)
         moves = updated
     }
@@ -151,11 +153,11 @@ struct WorkoutLog: View {
         if let old {
             guard let j = updated[i].sets.firstIndex(where: { $0.id == old.id }) else { throw WorkoutData.invalid }
             updated[i].sets[j] = entry
-            try persist(updated, deadline: draft.restUntil)
+            try persist(updated, rest: draft.activeRest)
         } else {
             updated[i].sets.append(entry)
             let end = move.rest == 0 ? nil : Date().addingTimeInterval(Double(move.rest))
-            try persist(updated, deadline: end)
+            try persist(updated, rest: end.map { TrainingRest(until: $0, setID: entry.id) })
             do { try syncTimer(end) }
             catch { timerMessage = "实时活动未开启。\(error.localizedDescription)" }
         }
@@ -166,17 +168,18 @@ struct WorkoutLog: View {
         guard let index = updated.firstIndex(where: { $0.id == move.id }) else { return }
         updated[index].sets.removeAll { $0.id == entry.id }
         do {
-            try persist(updated, deadline: nil)
-            RestTimer.cancel()
+            let remaining = draft.activeRest?.afterDeleting(entry.id, remaining: updated)
+            try persist(updated, rest: remaining)
+            if remaining == nil { RestTimer.cancel() }
         } catch { errorMessage = error.localizedDescription }
     }
 
     private func changeRest(seconds: Int) {
-        let end = seconds == 0 ? nil : max(Date(), draft.restUntil ?? .now).addingTimeInterval(Double(seconds))
+        let rest = draft.activeRest?.extended(by: seconds)
         do {
-            draft.restUntil = end
+            draft.activeRest = rest
             try WorkoutData.save(context)
-            try syncTimer(end)
+            try syncTimer(rest?.until)
         } catch { errorMessage = error.localizedDescription }
     }
 

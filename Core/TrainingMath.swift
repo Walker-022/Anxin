@@ -37,6 +37,16 @@ struct LiftingMove: Identifiable, Codable, Equatable {
             && Set(sets.map(\.id)).count == sets.count
     }
 
+    var historyKey: String { name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+
+    /// Re-evaluate previous performance against the current plan, not last session's targets.
+    func comparedWith(_ prior: LiftingMove) -> LiftingMove? {
+        guard historyKey == prior.historyKey, !prior.sets.isEmpty else { return nil }
+        var comparison = self
+        comparison.sets = prior.sets
+        return comparison
+    }
+
     var volume: Double { sets.reduce(0) { $0 + $1.kilograms * Double($1.reps) } }
 
     /// Compare completed work sets only. Mixed loads and failure sets never trigger a load increase.
@@ -57,7 +67,7 @@ enum TrainingMath {
     static func valid(_ moves: [LiftingMove]) -> Bool {
         (1...20).contains(moves.count) && moves.allSatisfy(\.valid)
             && Set(moves.map(\.id)).count == moves.count
-            && Set(moves.map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }).count == moves.count
+            && Set(moves.map(\.historyKey)).count == moves.count
     }
 
     static func load(_ input: String) -> Double? {
@@ -78,5 +88,21 @@ enum TrainingMath {
             totals[calendar.startOfDay(for: entry.date), default: 0] += entry.volume
         }
         return dates.map { (date: $0, volume: totals[$0, default: 0]) }
+    }
+}
+
+/// Rest belongs to the set that started it, even after the draft is reloaded.
+struct TrainingRest: Equatable {
+    let until: Date
+    let setID: UUID?
+
+    func afterDeleting(_ removed: UUID, remaining: [LiftingMove]) -> TrainingRest? {
+        guard setID != removed, remaining.contains(where: { !$0.sets.isEmpty }) else { return nil }
+        return self
+    }
+
+    func extended(by seconds: Int, now: Date = .now) -> TrainingRest? {
+        guard seconds > 0 else { return nil }
+        return TrainingRest(until: max(now, until).addingTimeInterval(Double(seconds)), setID: setID)
     }
 }

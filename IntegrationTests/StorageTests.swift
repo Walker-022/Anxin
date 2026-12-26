@@ -16,3 +16,26 @@ final class StorageTests: XCTestCase {
         XCTAssertEqual(try other.fetchCount(FetchDescriptor<ChatMemory>()), 0)
     }
 }
+
+extension StorageTests {
+    @MainActor func testRestOwnershipSurvivesDraftReload() throws {
+        let db = try LocalStore.open(temporary: true)
+        let entry = LiftingSet(kilograms: 20, reps: 10, reserve: 2)
+        let moves = [LiftingMove(name: "卧推", sets: [entry])]
+        let draft = try WorkoutDraft(title: "推", moves: moves)
+        let rest = TrainingRest(until: Date(timeIntervalSinceReferenceDate: 12345), setID: entry.id)
+        draft.activeRest = rest
+        db.mainContext.insert(draft)
+        try db.mainContext.save()
+        let second = ModelContext(db)
+        let restored = try XCTUnwrap(second.fetch(FetchDescriptor<WorkoutDraft>()).first)
+        XCTAssertEqual(restored.activeRest, rest)
+        XCTAssertEqual(try WorkoutData.decode(restored.details), moves)
+        restored.activeRest = nil
+        try second.save()
+        let third = ModelContext(db)
+        let cleared = try XCTUnwrap(third.fetch(FetchDescriptor<WorkoutDraft>()).first)
+        XCTAssertNil(cleared.restUntil)
+        XCTAssertNil(cleared.restSetID)
+    }
+}

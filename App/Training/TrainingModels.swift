@@ -26,6 +26,15 @@ final class WorkoutDraft {
     var title: String
     var details: Data
     var restUntil: Date?
+    var restSetID: UUID?
+
+    var activeRest: TrainingRest? {
+        get { restUntil.map { TrainingRest(until: $0, setID: restSetID) } }
+        set {
+            restUntil = newValue?.until
+            restSetID = newValue?.setID
+        }
+    }
 
     init(date: Date = .now, title: String, moves: [LiftingMove]) throws {
         self.date = date
