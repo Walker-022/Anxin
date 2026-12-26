@@ -28,32 +28,46 @@ final class Meal {
 let mealCategories = ["早餐", "午餐", "晚餐", "加餐"]
 
 struct DietView: View {
-    @State private var date = Date()
-    @State private var adding = false
+    private struct NewMeal: Identifiable {
+        let id = UUID()
+        let date: Date
+    }
+
+    @Environment(\.scenePhase) private var phase
+    @State private var day = MealDay()
+    @State private var draft: NewMeal?
     @State private var goals = false
 
     var body: some View {
         List {
-            DatePicker("记录日期", selection: $date, in: ...Date.now, displayedComponents: .date)
-            DietWeek(date: date, adding: $adding)
+            DatePicker("记录日期", selection: Binding(get: { day.date }, set: { day.select($0) }), in: ...Date.now, displayedComponents: .date)
+            DietWeek(date: day.date, add: startMeal)
         }
         .navigationTitle("饮食")
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button("饮食目标", systemImage: "scope") { goals = true }
-                Button("记录饮食", systemImage: "plus") { adding = true }
+                Button("记录饮食", systemImage: "plus") { startMeal() }
                     .accessibilityIdentifier("diet.add")
             }
         }
-        .sheet(isPresented: $adding) { MealEditor(date: date) }
+        .sheet(item: $draft) { MealEditor(date: $0.date) }
         .sheet(isPresented: $goals) { GoalEditor() }
-        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in date = .now }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in day.refresh() }
+        .onChange(of: phase, initial: true) { _, state in
+            if state == .active { day.refresh() }
+        }
+    }
+
+    private func startMeal() {
+        day.refresh()
+        draft = NewMeal(date: day.date)
     }
 }
 
 private struct DietWeek: View {
     let date: Date
-    @Binding var adding: Bool
+    let add: () -> Void
     @Query private var meals: [Meal]
     @Environment(\.modelContext) private var context
     @AppStorage("energyGoal") private var energy = 0
@@ -63,9 +77,9 @@ private struct DietWeek: View {
     @State private var failed = false
     @State private var metric = 0
 
-    init(date: Date, adding: Binding<Bool>) {
+    init(date: Date, add: @escaping () -> Void) {
         self.date = date
-        _adding = adding
+        self.add = add
         let calendar = Calendar.current
         let day = calendar.startOfDay(for: date)
         let start = calendar.date(byAdding: .day, value: -6, to: day) ?? day
@@ -103,7 +117,7 @@ private struct DietWeek: View {
                      Button("删除", role: .destructive) { deletion = meal }
                  }
             }
-            Button("记一餐", systemImage: "plus.circle.fill") { adding = true }
+            Button("记一餐", systemImage: "plus.circle.fill") { add() }
         }
         Section {
             Picker("营养素", selection: $metric) {

@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+checker="$PWD/Scripts/check_ipa.py"
 output="$PWD/artifacts"
 derived="$PWD/build/DerivedData"
 mkdir -p "$output"
@@ -33,6 +34,8 @@ for binary in Payload/Anxin.app/Anxin Payload/Anxin.app/PlugIns/AnxinWidget.appe
 done
 zip -qry Anxin-unsigned.ipa Payload
 unzip -tq Anxin-unsigned.ipa
+python3 "$checker" Anxin-unsigned.ipa
 mv Anxin-unsigned.ipa "$output/"
 cd "$output"
 shasum -a 256 Anxin-unsigned.ipa > Anxin-unsigned.ipa.sha256
+shasum -a 256 -c Anxin-unsigned.ipa.sha256

@@ -42,3 +42,55 @@ final class NutritionTests: XCTestCase {
         XCTAssertTrue(tired.details[2].contains("42"))
     }
 }
+
+extension NutritionTests {
+    func testMealDayFollowsTodayButRetainsPastSelection() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        let before = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 1, day: 1, hour: 23, minute: 59)))
+        let after = before.addingTimeInterval(120)
+        var day = MealDay(now: before)
+        day.refresh(now: after, calendar: calendar)
+        XCTAssertEqual(day.date, after)
+        day.select(before, now: after, calendar: calendar)
+        day.refresh(now: after.addingTimeInterval(86400), calendar: calendar)
+        XCTAssertEqual(day.date, before)
+    }
+
+    func testMealDayClampsFutureAndResumesTracking() {
+        var day = MealDay()
+        let now = Date(timeIntervalSinceReferenceDate: 0)
+        day.select(now.addingTimeInterval(86400), now: now)
+        XCTAssertEqual(day.date, now)
+        let later = now.addingTimeInterval(3 * 86400)
+        day.refresh(now: later)
+        XCTAssertEqual(day.date, later)
+    }
+
+    func testPendingReminderAndDraftStaySeparate() {
+        var time = MorningSchedule(saved: 480)
+        time.reconcile(hour: 9, minute: 15)
+        XCTAssertEqual(time.draft, 555)
+        time.draft = 690
+        time.reconcile(hour: 9, minute: 15)
+        XCTAssertEqual(time.scheduled, 555)
+        XCTAssertEqual(time.draft, 690)
+        time.reconcile(hour: 11, minute: 30)
+        XCTAssertEqual(time.scheduled, 690)
+        time.reconcile(hour: nil, minute: nil)
+        XCTAssertNil(time.scheduled)
+        XCTAssertEqual(time.draft, 690)
+    }
+
+    func testReminderRejectsCorruptTimesAndSupportsMidnight() {
+        var time = MorningSchedule(saved: -1)
+        XCTAssertEqual(time.draft, 480)
+        time.reconcile(hour: 24, minute: 0)
+        XCTAssertNil(time.scheduled)
+        time.reconcile(hour: 0, minute: 60)
+        XCTAssertNil(time.scheduled)
+        time.reconcile(hour: 0, minute: 0)
+        XCTAssertEqual(time.scheduled, 0)
+        XCTAssertEqual(time.draft, 0)
+    }
+}

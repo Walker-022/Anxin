@@ -41,3 +41,27 @@ enum Destination: String {
         self.init(rawValue: host)
     }
 }
+
+/// The editable time is distinct from the repeating request registered with iOS.
+struct MorningSchedule {
+    private(set) var scheduled: Int?
+    var draft: Int
+    private var saved: Int
+
+    init(saved: Int?) {
+        let minutes = saved.flatMap { (0..<1440).contains($0) ? $0 : nil } ?? 480
+        self.saved = minutes
+        draft = minutes
+    }
+
+    mutating func reconcile(hour: Int?, minute: Int?) {
+        guard let hour, let minute, (0..<24).contains(hour), (0..<60).contains(minute) else {
+            scheduled = nil
+            return
+        }
+        let value = hour * 60 + minute
+        if draft == saved { draft = value }
+        saved = value
+        scheduled = value
+    }
+}

@@ -58,3 +58,23 @@ struct FoodPortion: Identifiable {
         FoodPortion(name: "西兰花（熟）", perHundred: Nutrition(kcal: 35, protein: 2.4, carbs: 7.2, fat: 0.4))
     ]
 }
+
+/// Follow the local day by default, but leave a deliberately selected past day alone.
+struct MealDay {
+    private(set) var date: Date
+    private var followsToday = true
+
+    init(now: Date = .now) { date = now }
+
+    mutating func select(_ day: Date, now: Date = .now, calendar: Calendar = .current) {
+        followsToday = day >= calendar.startOfDay(for: now)
+        date = followsToday ? now : day
+    }
+
+    mutating func refresh(now: Date = .now, calendar: Calendar = .current) {
+        if followsToday || date >= calendar.startOfDay(for: now) {
+            date = now
+            followsToday = true
+        }
+    }
+}

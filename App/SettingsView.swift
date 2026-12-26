@@ -16,10 +16,17 @@ struct SettingsView: View {
         Form {
             Section {
                 DatePicker("提醒时间", selection: Binding(get: {
-                    Calendar.current.date(bySettingHour: reminder.minutes / 60, minute: reminder.minutes % 60, second: 0, of: .now) ?? .now
+                    Calendar.current.date(bySettingHour: reminder.schedule.draft / 60, minute: reminder.schedule.draft % 60, second: 0, of: .now) ?? .now
                 }, set: { time in
-                    reminder.minutes = Calendar.current.component(.hour, from: time) * 60 + Calendar.current.component(.minute, from: time)
+                    reminder.schedule.draft = Calendar.current.component(.hour, from: time) * 60 + Calendar.current.component(.minute, from: time)
                 }), displayedComponents: .hourAndMinute)
+                if let actual = reminder.schedule.scheduled {
+                    LabeledContent(reminder.blocked ? "已排定（通知被禁用）" : "已排定",
+                                   value: String(format: "每天 %02d:%02d", actual / 60, actual % 60))
+                    if actual != reminder.schedule.draft {
+                        Button("还原已排定时间") { reminder.schedule.draft = actual }
+                    }
+                }
                 Button(reminder.enabled ? "更新提醒时间" : "开启每日提醒") { Task { await reminder.set(true) } }
                 if reminder.enabled { Button("关闭提醒") { Task { await reminder.set(false) } } }
                 if reminder.blocked {
@@ -62,7 +69,7 @@ struct SettingsView: View {
             for key in ["trainingLiveActivityEnabled", "energyGoal", "proteinGoal", "morningMinutes", "openBrief"] {
                 UserDefaults.standard.removeObject(forKey: key)
             }
-            reminder.minutes = 480
+            reminder.schedule = MorningSchedule(saved: nil)
             locked = false
             session = UUID()
         } catch { message = "未能全部清除，部分项目可能已移除。请解锁设备、检查可用空间后重试。" }
