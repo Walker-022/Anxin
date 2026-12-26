@@ -1,0 +1,41 @@
+name: Anxin iOS
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: xcodebuild -version
+      - run: python3 Scripts/verify.py
+      - run: swift test
+      - name: Simulator unit and interface tests
+        run: bash Scripts/build.sh test
+      - name: Unsigned release for iPhone
+        if: ${{ !cancelled() }}
+        run: bash Scripts/build.sh ipa
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: Anxin-unsigned
+          path: artifacts/*.ipa*
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: Simulator-results
+          path: artifacts/*.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
