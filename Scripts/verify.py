@@ -28,3 +28,26 @@ png = (icons / icon["filename"]).read_bytes()
 assert struct.unpack(">IIBB", png[16:26]) == (1024, 1024, 8, 2)
 assert "AnxinWidget.appex in Embed App Extensions" in pbx
 print("Project references, scheme, property lists, icon and extension embedding OK")
+
+from select_simulator import choose
+
+accent = json.loads((icons.parent / "AccentColor.colorset/Contents.json").read_text())
+assert len(accent["colors"]) == 2
+device1 = "A1000000-BBBB-CCCC-DDDD-000000000001"
+device2 = "A1000000-BBBB-CCCC-DDDD-000000000002"
+destinations = [
+    "{ platform:iOS Simulator, id:placeholder, name:Any iOS Simulator Device }",
+    "{ platform:iOS Simulator, id:%s, OS:18.9, name:iPhone 16 }" % device1,
+    "{ platform:iOS Simulator, arch:arm64, id:%s, OS:18.10, name:iPhone 16 Pro }" % device2,
+    "{ platform:iOS Simulator, id:%s, OS:26.0, name:iPad Air }" % device1,
+    "Ineligible destinations for the Anxin scheme:",
+    "{ platform:iOS Simulator, id:%s, OS:26.0, name:iPhone 17 }" % device1,
+]
+assert choose(destinations) == device2
+try:
+    choose(destinations[3:])
+except ValueError:
+    pass
+else:
+    raise AssertionError("Accepted an ineligible device")
+print("Accent colors and simulator selection OK")

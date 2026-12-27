@@ -10,7 +10,7 @@ struct AnxinApp: App {
     var body: some Scene {
         WindowGroup {
             EntryView()
-                .tint(.teal)
+                .tint(Color.accentColor)
                 .environment(\.locale, Locale(identifier: "zh_CN"))
         }
     }

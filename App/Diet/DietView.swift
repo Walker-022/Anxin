@@ -118,6 +118,7 @@ private struct DietWeek: View {
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }.buttonStyle(.plain)
+                 .accessibilityIdentifier("diet.mealRow")
                  .swipeActions {
                      Button("删除", role: .destructive) { deletion = meal }
                  }

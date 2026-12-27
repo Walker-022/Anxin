@@ -17,6 +17,11 @@ final class SmokeTests: XCTestCase {
         calories.tap()
         calories.typeText("80")
         app.buttons["meal.save"].tap()
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Apple'")).firstMatch.waitForExistence(timeout: 5))
+        let row = app.buttons["diet.mealRow"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Apple")
+        XCTAssertTrue(app.buttons["meal.save"].isEnabled)
     }
 }
