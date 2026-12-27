@@ -65,3 +65,21 @@ struct MorningSchedule {
         scheduled = value
     }
 }
+
+/// A read may start and publish only within the same unlocked foreground session.
+struct HealthReadSession {
+    private(set) var token: UUID?
+
+    mutating func resume(unlocked: Bool) {
+        guard unlocked else { suspend(); return }
+        if token == nil { token = UUID() }
+    }
+
+    mutating func suspend() { token = nil }
+
+    mutating func invalidateReads() {
+        if token != nil { token = UUID() }
+    }
+
+    func accepts(_ request: UUID) -> Bool { token == request }
+}

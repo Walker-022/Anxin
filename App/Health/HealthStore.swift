@@ -24,7 +24,7 @@ final class HealthStore: ObservableObject {
     private static let preference = "health.read.enabled"
     private let reader = HealthReader()
     private var query: Task<HealthReport, Never>?
-    private var revision = UUID()
+    private var session = HealthReadSession()
 
     @Published private(set) var days: [HealthDay] = []
     @Published private(set) var enabled = UserDefaults.standard.bool(forKey: HealthStore.preference)
@@ -34,47 +34,55 @@ final class HealthStore: ObservableObject {
     var today: HealthDay? { days.last.flatMap { Calendar.current.isDateInToday($0.date) ? $0 : nil } }
     var available: Bool { HKHealthStore.isHealthDataAvailable() }
 
+    func resume(unlocked: Bool) {
+        session.resume(unlocked: unlocked)
+        if !unlocked { clearCache() }
+    }
+
+    func suspend() {
+        session.suspend()
+        clearCache()
+    }
+
     func connect() async {
-        guard available, !loading else { return }
+        guard !Task.isCancelled, let token = session.token, available, !loading else { return }
         loading = true
         message = nil
-        let token = revision
         do {
             try await reader.requestAccess()
-            guard token == revision else { return }
+            guard session.accepts(token) else { return }
             // HealthKit conceals read permissions. This flag means user intent only.
             enabled = true
             UserDefaults.standard.set(true, forKey: Self.preference)
             loading = false
             await refresh()
         } catch {
-            guard token == revision else { return }
+            guard session.accepts(token) else { return }
             loading = false
             message = "无法完成授权。请解锁设备，并在系统设置中检查「健康」访问权限。"
         }
     }
 
     func refresh() async {
-        guard enabled, !loading else { return }
+        guard !Task.isCancelled, let token = session.token, enabled, !loading else { return }
         guard available else {
             clearCache()
             message = "此设备无法使用 Apple 健康。"
             return
         }
         loading = true
-        let token = revision
         let task = Task { [reader] in await reader.load() }
         query = task
         let report = await task.value
-        guard token == revision, enabled else { return }
+        guard session.accepts(token), enabled else { return }
         query = nil
         days = report.days
         message = report.error
         loading = false
     }
 
-    func clearCache() {
-        revision = UUID()
+    private func clearCache() {
+        session.invalidateReads()
         query?.cancel()
         query = nil
         days = []

@@ -111,14 +111,18 @@ private struct EntryView: View {
                 privacy.obscure()
                 if next == .background {
                     privacy.background()
-                    health.clearCache()
+                    health.suspend()
                 }
             }
         }
         .task(id: phase == .active && privacy.unlocked) {
-            guard phase == .active, privacy.unlocked else { return }
+            guard !Task.isCancelled, phase == .active else { return }
+            health.resume(unlocked: privacy.unlocked)
+            guard privacy.unlocked else { return }
             await RestTimer.reconcile()
+            guard !Task.isCancelled else { return }
             await reminder.check()
+            guard !Task.isCancelled, phase == .active, privacy.unlocked else { return }
             await health.refresh()
         }
         .onOpenURL { url in if let target = Destination(link: url) { route = target } }

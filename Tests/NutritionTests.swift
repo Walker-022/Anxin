@@ -94,3 +94,43 @@ extension NutritionTests {
         XCTAssertEqual(time.draft, 0)
     }
 }
+
+final class HealthReadSessionTests: XCTestCase {
+    func testLockedLaunchAndBackgroundCannotStartReads() throws {
+        var session = HealthReadSession()
+        XCTAssertNil(session.token)
+        session.resume(unlocked: false)
+        XCTAssertNil(session.token)
+        session.resume(unlocked: true)
+        let first = try XCTUnwrap(session.token)
+        session.suspend()
+        XCTAssertNil(session.token)
+        XCTAssertFalse(session.accepts(first))
+        session.invalidateReads()
+        XCTAssertNil(session.token)
+    }
+
+    func testReturnFromBackgroundDiscardsPriorResults() throws {
+        var session = HealthReadSession()
+        session.resume(unlocked: true)
+        let old = try XCTUnwrap(session.token)
+        session.suspend()
+        session.resume(unlocked: true)
+        let current = try XCTUnwrap(session.token)
+        XCTAssertFalse(session.accepts(old))
+        XCTAssertTrue(session.accepts(current))
+        session.resume(unlocked: false)
+        XCTAssertFalse(session.accepts(current))
+    }
+
+    func testAuthorizationSheetDoesNotInvalidateButDisconnectDoes() throws {
+        var session = HealthReadSession()
+        session.resume(unlocked: true)
+        let request = try XCTUnwrap(session.token)
+        session.resume(unlocked: true)
+        XCTAssertTrue(session.accepts(request))
+        session.invalidateReads()
+        XCTAssertFalse(session.accepts(request))
+        XCTAssertNotNil(session.token)
+    }
+}
