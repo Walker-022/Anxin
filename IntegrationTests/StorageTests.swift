@@ -125,3 +125,23 @@ extension StorageTests {
         } catch TransferError.invalid {}
     }
 }
+
+extension StorageTests {
+    @MainActor func testRecordedSessionRestoresAfterSummaryUpgrade() throws {
+        let db = try LocalStore.open(temporary: true)
+        let when = Date(timeIntervalSince1970: 1_600_000_000)
+        var row = JournalRecord(kind: .workout, date: when, title: "历史训练")
+        try Journal.apply([row], to: db.mainContext)
+        let hold = RecordedWorkout.Entry(kilograms: nil, reps: nil, seconds: 45, reserve: nil)
+        let lift = RecordedWorkout.Entry(kilograms: 8, reps: 7, seconds: nil, reserve: nil)
+        row.recorded = RecordedWorkout(exercises: [
+            .init(name: "静蹲", basis: "自重", sets: [hold]),
+            .init(name: "划船", basis: "单侧", sets: [lift])], dateOnly: true)
+        try Journal.apply([row], to: db.mainContext)
+        let reader = ModelContext(db)
+        let saved = try XCTUnwrap(reader.fetch(FetchDescriptor<WorkoutSession>()).first)
+        XCTAssertEqual(saved.setCount, 2)
+        XCTAssertEqual(saved.volume, 56)
+        XCTAssertEqual(try Journal.snapshot(reader), [row])
+    }
+}

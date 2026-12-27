@@ -49,3 +49,7 @@ bash Scripts/build.sh ipa
 ## 不安装 App 的本地核对
 
 用电脑浏览器打开 Tools/Anxin-Local-Review.html，选择 Apple 健康数据导出包解压后的 XML。工具不联网，只筛选训练和四项营养指标，标记时间重叠的训练。CSV 是核对表，不能直接写入数据库。
+
+## 2.0.1 历史训练兼容性
+
+版本 2 的 workout 可使用可选字段 recorded 存储历史组，与 moves 互斥。recorded 包含 dateOnly 和 exercises，动作以 name、basis、sets 描述，组记录使用可选 kilograms、文本 reserve，以及 reps 或 seconds 二选一。训练量按记录的重量乘次数累计，单侧动作不额外翻倍，不用未知余力推断进阶建议。2.0 只显示这类训练的标题。升级后可再次导入原文件，在同一编号和修订时间下补齐组明细，不会重复创建训练。若标题等其他字段不同则报告冲突。

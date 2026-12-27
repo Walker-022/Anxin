@@ -94,3 +94,46 @@ final class ExchangeTests: XCTestCase {
         XCTAssertEqual(Destination(link: try XCTUnwrap(URL(string: "anxin://sync"))), .sync)
     }
 }
+
+extension ExchangeTests {
+    private var recordedExample: RecordedWorkout {
+        let strength = RecordedWorkout.Entry(kilograms: 6, reps: 9, seconds: nil, reserve: "约 2 次")
+        let timed = RecordedWorkout.Entry(kilograms: nil, reps: nil, seconds: 42, reserve: nil)
+        return RecordedWorkout(exercises: [
+            .init(name: "划船", basis: "单侧", sets: [strength]),
+            .init(name: "静蹲", basis: "自重", sets: [timed])], dateOnly: true)
+    }
+
+    func testRecordedDataSurvivesTransferWithoutPlanDefaults() throws {
+        let record = JournalRecord(kind: .workout, date: meal.date, title: "历史", recorded: recordedExample)
+        let data = try Exchange(records: [record]).encode()
+        let restored = try XCTUnwrap(Exchange.read(data).first)
+        XCTAssertEqual(restored, record)
+        XCTAssertEqual(restored.recorded?.volume, 54)
+        XCTAssertEqual(restored.recorded?.count, 2)
+        XCTAssertEqual(restored.recorded?.exercises.last?.sets.first?.label, "42 秒")
+        XCTAssertNil(restored.minutes)
+        XCTAssertNil(restored.moves)
+    }
+
+    func testEnrichLegacySummaryOnce() throws {
+        let record = JournalRecord(kind: .workout, date: meal.date, title: "历史", recorded: recordedExample)
+        var legacy = record
+        legacy.recorded = nil
+        XCTAssertEqual(try Exchange.changes(from: [record], to: [legacy]), [record])
+        XCTAssertEqual(try Exchange.changes(from: [legacy], to: [record]), [])
+        XCTAssertEqual(try Exchange.changes(from: [record, legacy], to: [record]), [])
+        legacy.title = "冲突"
+        XCTAssertThrowsError(try Exchange.latest([legacy, record]))
+    }
+
+    func testMalformedRecordedSetsRejected() {
+        XCTAssertFalse(RecordedWorkout.Entry(kilograms: 1, reps: 7, seconds: 30, reserve: nil).valid)
+        XCTAssertFalse(RecordedWorkout.Entry(kilograms: nil, reps: nil, seconds: nil, reserve: nil).valid)
+        XCTAssertFalse(RecordedWorkout.Entry(kilograms: -2, reps: 3, seconds: nil, reserve: nil).valid)
+        var other = meal
+        other.recorded = recordedExample
+        XCTAssertFalse(other.valid)
+        XCTAssertFalse(JournalRecord(kind: .deleted, recorded: recordedExample).valid)
+    }
+}

@@ -106,3 +106,58 @@ struct TrainingRest: Equatable {
         return TrainingRest(until: max(now, until).addingTimeInterval(Double(seconds)), setID: setID)
     }
 }
+
+/// Past sessions need neither plan targets nor invented effort estimates.
+/// Keep them separate from live sets so they cannot generate progression advice.
+struct RecordedWorkout: Codable, Equatable {
+    struct Entry: Codable, Equatable {
+        let kilograms: Double?
+        let reps: Int?
+        let seconds: Int?
+        let reserve: String?
+
+        var valid: Bool {
+            guard kilograms.map({ (0...1000).contains($0) }) ?? true,
+                  reserve.map({ !$0.isEmpty && $0.utf8.count <= 100 }) ?? true else { return false }
+            switch (reps, seconds) {
+            case (let n?, nil): return (1...10000).contains(n)
+            case (nil, let s?): return (1...86400).contains(s)
+            default: return false
+            }
+        }
+
+        var label: String {
+            let weight = kilograms.map { $0.formatted(.number.precision(.fractionLength(0...3))) + " kg × " } ?? ""
+            let amount = reps.map { "\($0) 次" } ?? seconds.map { "\($0) 秒" } ?? ""
+            return weight + amount + (reserve.map { " · 余力" + $0 } ?? "")
+        }
+    }
+
+    struct Exercise: Codable, Equatable {
+        let name: String
+        let basis: String
+        let sets: [Entry]
+    }
+
+    let exercises: [Exercise]
+    let dateOnly: Bool
+
+    var valid: Bool {
+        (1...50).contains(exercises.count) && exercises.allSatisfy { move in
+            !move.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            move.name.utf8.count <= 200 && move.basis.utf8.count <= 300 &&
+            (1...100).contains(move.sets.count) && move.sets.allSatisfy(\.valid)
+        }
+    }
+
+    var count: Int { exercises.reduce(0) { $0 + $1.sets.count } }
+
+    var volume: Double {
+        // Do not infer a multiplier for unilateral movements or paired equipment.
+        exercises.reduce(0.0) { total, exercise in
+            total + exercise.sets.reduce(0.0) { sum, entry in
+                sum + (entry.kilograms ?? 0) * Double(entry.reps ?? 0)
+            }
+        }
+    }
+}

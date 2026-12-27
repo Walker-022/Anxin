@@ -76,7 +76,8 @@ enum Journal {
                 result.append(JournalRecord(id: id, modified: rev, kind: .workout,
                     date: wholeSeconds(workout.date), title: workout.title,
                     minutes: workout.durationMinutes > 0 ? workout.durationMinutes : nil,
-                    moves: workout.setCount == 0 ? nil : try WorkoutData.decode(workout.details)))
+                    moves: workout.setCount == 0 || workout.isRecordedHistory ? nil : try WorkoutData.decode(workout.details),
+                    recorded: try workout.recordedHistory()))
             }
             for row in try context.fetch(FetchDescriptor<RemovedRecord>()) {
                 result.append(JournalRecord(id: row.key, modified: row.revision, kind: .deleted))
@@ -119,7 +120,7 @@ enum Journal {
                     context.insert(value)
                 case .workout:
                     guard let date = row.date, let title = row.title else { throw TransferError.invalid }
-                    let value = try WorkoutSession(date: date, title: title, durationMinutes: row.minutes ?? 0, moves: row.moves ?? [])
+                    let value = try WorkoutSession(date: date, title: title, durationMinutes: row.minutes ?? 0, moves: row.moves ?? [], recorded: row.recorded)
                     value.syncID = row.id
                     value.revision = row.modified
                     context.insert(value)

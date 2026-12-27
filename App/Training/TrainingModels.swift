@@ -12,13 +12,31 @@ final class WorkoutSession {
     var volume: Double
     var details: Data
 
-    init(date: Date, title: String, durationMinutes: Int, moves: [LiftingMove]) throws {
+    // The previous format is an array. History is an object with its own validation.
+    var isRecordedHistory: Bool { details.first == 0x7B }
+
+    func recordedHistory() throws -> RecordedWorkout? {
+        guard isRecordedHistory else { return nil }
+        guard let value = try? JSONDecoder().decode(RecordedWorkout.self, from: details),
+              value.valid, value.count == setCount else { throw WorkoutData.unreadable }
+        return value
+    }
+
+    init(date: Date, title: String, durationMinutes: Int, moves: [LiftingMove],
+         recorded: RecordedWorkout? = nil) throws {
         self.date = date
         self.title = title
         self.durationMinutes = durationMinutes
-        self.setCount = moves.reduce(0) { $0 + $1.sets.count }
-        self.volume = moves.reduce(0) { $0 + $1.volume }
-        self.details = moves.isEmpty ? Data() : try WorkoutData.encode(moves)
+        if let recorded {
+            guard recorded.valid, moves.isEmpty else { throw WorkoutData.invalid }
+            self.setCount = recorded.count
+            self.volume = recorded.volume
+            self.details = try JSONEncoder().encode(recorded)
+        } else {
+            self.setCount = moves.reduce(0) { $0 + $1.sets.count }
+            self.volume = moves.reduce(0) { $0 + $1.volume }
+            self.details = moves.isEmpty ? Data() : try WorkoutData.encode(moves)
+        }
     }
 }
 

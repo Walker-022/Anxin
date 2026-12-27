@@ -26,6 +26,7 @@ struct JournalRecord: Identifiable, Codable, Equatable {
     var grams: Double?
     var minutes: Int?
     var moves: [LiftingMove]?
+    var recorded: RecordedWorkout?
 
     static func stamp(after old: Int64? = nil) -> Int64 {
         max((old ?? 0) + 1, Int64(Date().timeIntervalSince1970 * 1000))
@@ -35,17 +36,18 @@ struct JournalRecord: Identifiable, Codable, Equatable {
         guard modified > 0, modified <= Self.stamp() + 300_000 else { return false }
         if kind == .deleted {
             return date == nil && title == nil && category == nil && nutrition == nil && grams == nil
-                && minutes == nil && moves == nil
+                && minutes == nil && moves == nil && recorded == nil
         }
         guard let date, date.timeIntervalSince1970 >= 0, date <= Date().addingTimeInterval(60),
               let title, (1...80).contains(title.trimmingCharacters(in: .whitespacesAndNewlines).count),
               title.count <= 80, title.utf8.count <= 2048 else { return false }
         if kind == .meal {
-            return moves == nil && minutes == nil && Self.categories.contains(category ?? "")
+            return recorded == nil && moves == nil && minutes == nil && Self.categories.contains(category ?? "")
                 && (nutrition?.valid ?? true) && (grams.map { (0.01...10000).contains($0) } ?? true)
         }
         guard category == nil, nutrition == nil, grams == nil,
               minutes.map({ (1...1440).contains($0) }) ?? true else { return false }
+        if let recorded { return moves == nil && recorded.valid }
         guard let moves else { return true }
         return TrainingMath.valid(moves) && moves.contains { !$0.sets.isEmpty }
     }
@@ -82,7 +84,18 @@ struct Exchange: Codable {
         for row in records {
             guard row.valid else { throw TransferError.invalid }
             if let old = result[row.id] {
-                if old.modified == row.modified && old != row { throw TransferError.conflict }
+                if old.modified == row.modified && old != row {
+                    // 2.0 clients can re-export only the summary of an imported session.
+                    var lhs = old
+                    var rhs = row
+                    lhs.recorded = nil
+                    rhs.recorded = nil
+                    guard lhs == rhs, old.recorded == nil || row.recorded == nil else {
+                        throw TransferError.conflict
+                    }
+                    if old.recorded == nil { result[row.id] = row }
+                    continue
+                }
                 if old.kind != row.kind && old.kind != .deleted && row.kind != .deleted { throw TransferError.conflict }
                 if old.modified >= row.modified { continue }
             }

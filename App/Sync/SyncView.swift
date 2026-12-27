@@ -134,6 +134,18 @@ struct SyncView: View {
     }
 }
 
+private struct RecordedPreview: View {
+    let history: RecordedWorkout
+
+    var body: some View {
+        ForEach(history.exercises.indices, id: \.self) { i in
+            let move = history.exercises[i]
+            Text(move.name + " · " + move.basis).font(.subheadline.bold())
+            Text(move.sets.map(\.label).joined(separator: "、")).font(.caption)
+        }
+    }
+}
+
 private struct ChangePreview: View {
     @Environment(\.dismiss) private var dismiss
     let items: [JournalRecord]
@@ -169,6 +181,7 @@ private struct ChangePreview: View {
                                 }
                                 if row.kind == .workout {
                                     Text(row.minutes.map { "\($0) 分钟" } ?? "未记录时长")
+                                    if let history = row.recorded { RecordedPreview(history: history) }
                                     if let moves = row.moves {
                                         ForEach(moves) { move in
                                             Text(move.name + " · " + move.sets.map {

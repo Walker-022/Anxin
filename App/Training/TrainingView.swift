@@ -15,7 +15,7 @@ struct TrainingView: View {
     private enum Screen: Identifiable {
         case plan(WorkoutPlan?, String, [LiftingMove])
         case train(WorkoutDraft, [LiftingMove], [String: LiftingMove])
-        case review(WorkoutSession, [LiftingMove])
+        case review(WorkoutSession, [LiftingMove], RecordedWorkout?)
 
         var id: Int {
             switch self {
@@ -107,11 +107,16 @@ struct TrainingView: View {
                 }
                 ForEach(sessions) { session in
                     Button {
-                        perform { modal = .review(session, session.setCount == 0 ? [] : try WorkoutData.decode(session.details)) }
+                        perform {
+                            let history = try session.recordedHistory()
+                            let moves: [LiftingMove] = session.setCount == 0 || history != nil ? [] : try WorkoutData.decode(session.details)
+                            modal = .review(session, moves, history)
+                        }
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(session.title).font(.headline)
-                            Text(session.date, format: .dateTime.year().month().day().hour().minute())
+                            if session.isRecordedHistory { Text(session.date, style: .date) }
+                            else { Text(session.date, format: .dateTime.year().month().day().hour().minute()) }
                             if session.setCount > 0 { Text("\(session.setCount) 组 · \(trainingNumber(session.volume)) kg") }
                             else { Text("未记录组数") }
                             if session.durationMinutes > 0 { Text("\(session.durationMinutes) 分钟") }
@@ -142,8 +147,8 @@ struct TrainingView: View {
                 }
             case .train(let draft, let moves, let previous):
                 WorkoutLog(draft: draft, moves: moves, previous: previous)
-            case .review(let session, let moves):
-                WorkoutSummary(session: session, moves: moves)
+            case .review(let session, let moves, let history):
+                WorkoutSummary(session: session, moves: moves, history: history)
             }
         }
         .confirmationDialog(deletion?.title ?? "", isPresented: Binding(
@@ -176,7 +181,7 @@ struct TrainingView: View {
         let moves = try WorkoutData.decode(draft.details)
         var previous: [String: LiftingMove] = [:]
         // Decode a bounded history only when opening the log, never while scrolling.
-        for session in sessions.prefix(20) {
+        for session in sessions.lazy.filter({ !$0.isRecordedHistory }).prefix(20) {
             guard let prior = try? WorkoutData.decode(session.details) else { continue }
             for move in prior where !move.sets.isEmpty && previous[move.historyKey] == nil {
                 previous[move.historyKey] = move
@@ -222,14 +227,31 @@ private struct WorkoutSummary: View {
     @Environment(\.dismiss) private var dismiss
     let session: WorkoutSession
     let moves: [LiftingMove]
+    let history: RecordedWorkout?
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    Text(session.date, format: .dateTime.year().month().day().hour().minute())
+                    if history?.dateOnly == true { Text(session.date, style: .date) }
+                    else { Text(session.date, format: .dateTime.year().month().day().hour().minute()) }
                     LabeledContent("用时", value: session.durationMinutes > 0 ? "\(session.durationMinutes) 分钟" : "未记录")
-                    LabeledContent("总训练量", value: moves.isEmpty ? "未记录" : "\(trainingNumber(session.volume)) kg")
+                    LabeledContent("总训练量", value: session.setCount == 0 ? "未记录" : "\(trainingNumber(session.volume)) kg")
+                }
+                if let history {
+                    Section {
+                        Text("按原始重量和次数统计，不自动翻倍。自重与计时组只计组数。导入的历史组不参与加重建议。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    ForEach(history.exercises.indices, id: \.self) { index in
+                        let move = history.exercises[index]
+                        Section(move.name) {
+                            Text(move.basis).font(.caption).foregroundStyle(.secondary)
+                            ForEach(move.sets.indices, id: \.self) { i in
+                                LabeledContent("第 \(i + 1) 组", value: move.sets[i].label)
+                            }
+                        }
+                    }
                 }
                 ForEach(moves) { move in
                     Section(move.name) {
