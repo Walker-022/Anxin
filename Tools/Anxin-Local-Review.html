@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>安心 · 本地健康核对</title>
+<style>
+:root{font:16px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#123e3a;background:#f1f6f4;font-variant-numeric:tabular-nums}
+body{margin:0}main{max-width:1080px;margin:auto;padding:clamp(16px,4vw,56px)}
+header{display:flex;align-items:center;gap:.8em;font-size:19px;font-weight:650;margin:0 0 24px}header svg{width:42px;border-radius:13px;background:#11675e}
+small{margin-left:auto;font-size:13px;font-weight:500;letter-spacing:.08em;color:#396760}
+section{border-radius:24px;background:white;padding:clamp(16px,3vw,36px);margin:18px 0}
+h1{font-size:clamp(26px,4vw,36px);letter-spacing:-.02em;line-height:1.25;margin:0 0 16px}
+p{margin:8px 0 18px;color:#476863}button,select,input{font:inherit;border:0;border-radius:12px;padding:9px 16px;max-width:100%;box-sizing:border-box}
+button{background:#11675e;color:white;cursor:pointer;font-weight:550}
+button:disabled{opacity:.45;cursor:default}
+.flex{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+input,select,.light{background:#edf4f2;color:#15574e}
+table{border-collapse:collapse;width:100%;text-align:left;font-size:14px;white-space:nowrap}td,th{padding:13px;border-bottom:1px solid #e7efec}th{color:#55746e}
+.scroll{overflow:auto;margin:16px 0}footer,#status{font-size:14px;color:#466561}#status{display:block;margin-top:14px}
+#total{font-size:21px;font-weight:600;margin:0 0 20px}.warn{color:#9b5614}input[type=file]{width:100%}#save{margin-left:auto}
+</style>
+<main>
+<header><svg viewBox="0 0 48 48" aria-hidden="true"><g fill="none" stroke="#fbdfa3" stroke-width="2.4" stroke-linecap="round"><path d="M8 29H40M13 29a11 11 0 0 1 22 0M24 9v3m-12 2 3 3m21-3-3 3"/></g><path fill="#a3ebc6" d="M11 34q10-4 16 1l11-2q-16 12-27 1"/></svg>安心 <small>离线工具 · 仅本机处理</small></header>
+<section>
+<h1>核对训练与营养样本</h1>
+<p>在 iPhone「健康」中点头像，选择「导出所有健康数据」。将压缩包保存在自己的设备上，解压后选取 <b>export.xml</b> 或 <b>导出.xml</b>。建议使用电脑浏览器。</p>
+<input id="file" type="file" accept=".xml,text/xml,application/xml" aria-label="选择 Apple 健康导出文件">
+<output id="status" aria-live="polite">等待选择文件。无需登录，不联网，不写入安心。</output>
+</section>
+<section id="results" hidden>
+<div id="total"></div>
+<div class="flex"><select id="kind" aria-label="类别"><option>全部样本</option><option>训练</option><option>营养</option><option>时间重叠的训练</option></select><input id="search" type="search" placeholder="日期、类型或来源" aria-label="筛选样本"><button id="save">导出筛选结果</button></div>
+<div class="scroll"><table><thead><tr><th>开始时间</th><th>来源</th><th>类型</th><th>数值</th><th>结束时间</th><th>待核对</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="flex"><button class="light" id="prev">上一页</button><span id="number"></span><button class="light" id="next">下一页</button><button class="light" id="clear">清除预览</button></div>
+</section>
+<footer>样本保持原始单位。时间有重叠的训练可能来自多个设备，需自行确认。营养样本按指标列出，一餐可能对应多条。所有样本均保留，工具不会自动去重。CSV 是明文，请保存到本地非共享位置。</footer>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const types={DietaryProtein:"蛋白质",DietaryEnergyConsumed:"膳食能量",DietaryCarbohydrates:"碳水化合物",DietaryFatTotal:"脂肪"};
+const workouts={Running:"跑步",Walking:"步行",Cycling:"骑行",Swimming:"游泳",TraditionalStrengthTraining:"传统力量训练",FunctionalStrengthTraining:"功能性力量训练",Hiking:"徒步",Yoga:"瑜伽",HighIntensityIntervalTraining:"高强度间歇训练",MixedCardio:"混合有氧"};
+function decode(s){return s.replace(/&(quot|amp|apos|lt|gt|#x[0-9a-f]+|#\d+);/gi,(_,k)=>k.startsWith("#")?String.fromCodePoint(Number(k.slice(1).replace(/^x/,"0x"))):({amp:"&",quot:'"',apos:"'",lt:"<",gt:">"})[k]||_)}
+function parseTag(tag){
+ const workout=tag.startsWith("<Workout");
+ if(!workout&&!tag.includes("HKQuantityTypeIdentifierDietary"))return;
+ const a=Object.create(null);
+ for(const m of tag.matchAll(/(\w+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g))a[m[1]]=decode(m[2]??m[3]);
+ const type=workout?(a.workoutActivityType||"").replace(/^HKWorkoutActivityType/,""):(a.type||"").replace(/^HKQuantityTypeIdentifier/,"");
+ if(!workout&&!Object.hasOwn(types,type))return;
+ const name=workout?(Object.hasOwn(workouts,type)?workouts[type]:type||"训练"):types[type];
+ const timestamp=s=>Date.parse((s||"").replace(" ","T").replace(/ ([+-]\d\d)(\d\d)$/,"$1:$2"));
+ return {workout,start:a.startDate||"",end:a.endDate||"",from:timestamp(a.startDate),to:timestamp(a.endDate),source:a.sourceName||"",name,value:(workout?a.duration:a.value)??"",unit:(workout?a.durationUnit:a.unit)??"",flag:""};
+}
+function mark(rows){
+ rows.sort((a,b)=>a.from-b.from);
+ let latest;
+ for(const row of rows){
+  if(!row.workout)continue;
+  if(!Number.isFinite(row.from)||!(row.to>row.from)){row.flag="检查时间";continue}
+  if(latest&&latest.to>row.from){row.flag="时间重叠";latest.flag=row.flag}
+  if(!latest||latest.to<row.to)latest=row;
+ }
+ return rows.reverse();
+}
+async function scan(file,progress,chunk=1024*1024){
+ const d=new TextDecoder("utf-8",{fatal:true}),result=[];let rest="",complete=false;
+ for(let start=0;start<file.size;start+=chunk){
+  const block=rest+d.decode(await file.slice(start,start+chunk).arrayBuffer(),{stream:start+chunk<file.size});
+  const last=block.lastIndexOf(">");
+  rest=block.slice(last+1);
+  if(rest.length>4*1024*1024)throw Error("文件格式异常");
+  const xml=block.slice(0,last+1);
+  if(xml.includes("</HealthData>"))complete=true;
+  for(const match of xml.matchAll(/<(?:Record|Workout)\s[^>]*>/g)){
+   const row=parseTag(match[0]);if(row)result.push(row);
+   if(result.length>300000)throw Error("样本超过 30 万条，请改用安心按日期核对。");
+  }
+  progress(Math.min(100,Math.floor((start+chunk)*100/file.size)));
+ }
+ if(!complete)throw Error("未找到完整的 Apple 健康导出内容。");
+ return mark(result);
+}
+function quote(v){let s=String(v).trim();if(/^[+\-=@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
+function csv(rows){
+ const lines=[["开始","结束","来源","类别","指标","数值","单位","待核对","你的结论"],...rows.map(r=>[r.start,r.end,r.source,r.workout?"训练":"营养",r.name,r.value,r.unit,r.flag,""])];
+ return "\ufeff"+lines.map(l=>l.map(quote).join(",")).join("\r\n");
+}
+let all=[],filtered=[],page=0;
+function show(){
+ $("rows").replaceChildren();
+ for(const r of filtered.slice(page*50,(page+1)*50)){
+  const tr=document.createElement("tr");
+  for(const v of [r.start,r.source,r.name,r.value+" "+r.unit,r.end,r.flag]){
+   const td=document.createElement("td");td.textContent=v;tr.append(td);
+  }
+  if(r.flag)tr.lastChild.className="warn";$("rows").append(tr)
+ }
+ $("number").textContent=(page+1)+" / "+Math.max(1,Math.ceil(filtered.length/50))+" 页 · "+filtered.length+" 条";
+ $("prev").disabled=page===0;$("next").disabled=(page+1)*50>=filtered.length;$("save").disabled=!filtered.length;
+}
+function filter(){
+ const i=$("kind").selectedIndex,s=$("search").value.trim().toLowerCase();
+ filtered=all.filter(r=>(i===0||(i===1&&r.workout)||(i===2&&!r.workout)||(i===3&&r.flag==="时间重叠"))&&(!s||[r.start,r.source,r.name].join(" ").toLowerCase().includes(s)));
+ page=0;show()
+}
+function clear(){
+ all=[];filtered=[];$("rows").replaceChildren();$("results").hidden=true;$("kind").selectedIndex=0;$("search").value="";$("file").value="";$("status").textContent="预览已清除。";$("total").textContent="";
+}
+$("file").onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;clear();$("file").disabled=true;
+ try{
+  all=await scan(file,n=>$("status").textContent="读取中 · "+n+"%");
+  const count=all.filter(r=>r.workout).length;
+  $("status").textContent=all.length?"读取完成。关闭页面即可释放数据。":"未找到训练和四项膳食指标。";
+  $("total").textContent="训练 "+count+" 条 · 营养 "+(all.length-count)+" 条";
+  $("results").hidden=!all.length;filter();
+ }catch(error){$("status").textContent="读取失败，请检查解压后的 XML 文件。"+error.message}
+ finally{$("file").disabled=false}
+};
+$("kind").onchange=filter;$("search").oninput=filter;$("prev").onclick=()=>{page--;show()};$("next").onclick=()=>{page++;show()};$("clear").onclick=clear;
+$("save").onclick=()=>{
+ const a=document.createElement("a"),url=URL.createObjectURL(new Blob([csv(filtered)],{type:"text/csv;charset=utf-8"}));
+ a.href=url;a.download="Anxin-Health-Review.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)
+};
+</script></html>

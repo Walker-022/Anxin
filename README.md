@@ -13,7 +13,7 @@ bash Scripts/build.sh test
 bash Scripts/build.sh ipa
 ```
 
-把本目录的内容放在 GitHub 仓库根目录，包含隐藏的 .github 目录。推送到 main 或 master，或者在 Actions 的 Anxin iOS 页面手动运行。工作流使用 macos-26，先打包并上传 Anxin-unsigned，再运行模拟器测试并上传结果。即使其中一个步骤失败也会尝试另一项，请查看各步骤状态。IPA 输出路径为 artifacts/Anxin-unsigned.ipa，旁边有 SHA-256 校验文件。脚本核验主程序与扩展的设备平台、架构、签名状态和 ZIP 完整性。Scripts/check_ipa.py 还会从压缩包复核组件版本、设备平台、隐私声明、权限说明及实时活动配置。
+把本目录的内容放在 GitHub 仓库根目录，包含隐藏的 .github 目录。推送到 main 或 master，或者在 Actions 的 Anxin iOS 页面手动运行。工作流默认使用 macos-15-intel，手动运行也可选择 macos-26，先打包并上传 Anxin-unsigned，再运行模拟器测试并上传结果。即使其中一个步骤失败也会尝试另一项，请查看各步骤状态。IPA 输出路径为 artifacts/Anxin-unsigned.ipa，旁边有 SHA-256 校验文件。脚本核验主程序与扩展的设备平台、架构、签名状态和 ZIP 完整性。Scripts/check_ipa.py 还会从压缩包复核组件版本、设备平台、隐私声明、权限说明及实时活动配置。
 
 **未签名 IPA 无法直接安装。** 真机调试请在 Xcode 里为主程序和扩展选择开发团队，替换 org.example.Anxin 为个人唯一标识，扩展标识保持主程序标识加 .AnxinWidget。主程序需支持 HealthKit 和完整数据保护。建议用 Xcode 重新签名编译。项目不含证书、描述文件或密钥。
 
@@ -45,3 +45,7 @@ bash Scripts/build.sh ipa
 ## 测试边界
 
 核心测试覆盖睡眠、训练、饮食、提醒、文件验证、重复同步、冲突与历史筛选。模拟器测试覆盖 SwiftData 清除、跨库读写与删除、训练草稿恢复、饮食录入和编辑。真机需复核旧库升级、健康授权、锁屏及灵动岛、第三方文件提供商权限与离线恢复。未对真机 Instruments 指标做出保证。
+
+## 不安装 App 的本地核对
+
+用电脑浏览器打开 Tools/Anxin-Local-Review.html，选择 Apple 健康数据导出包解压后的 XML。工具不联网，只筛选训练和四项营养指标，标记时间重叠的训练。CSV 是核对表，不能直接写入数据库。
