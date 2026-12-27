@@ -62,6 +62,9 @@ struct SettingsView: View {
                     }
                 Button("清除本机全部数据", role: .destructive) { confirm = true }
             } footer: { Text("不会删除 Apple 健康原始数据，也不会删除已导出文件或云端副本。系统权限需在设置中管理。") }
+            Section {
+                LabeledContent("安心版本", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
+            }
         }.navigationTitle("设置")
         .disabled(reminder.busy || clearing || sync.busy)
         .alert("永久清除本机记录、密钥和设置？", isPresented: $confirm) {

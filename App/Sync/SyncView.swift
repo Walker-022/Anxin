@@ -3,12 +3,11 @@ import SwiftData
 import UniformTypeIdentifiers
 
 struct SyncView: View {
+    @Binding var receivedFile: URL?
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var phase
     @EnvironmentObject private var sync: FolderSync
-    private enum Mode { case folder, records, history }
-    @State private var mode: Mode = .records
-    @State private var picking = false
+    @State private var choosingFolder = false
     @State private var permission = false
     @State private var exporting = false
     @State private var document: DataFile?
@@ -16,121 +15,245 @@ struct SyncView: View {
     @State private var preview: [JournalRecord] = []
     @State private var candidates: [HistoryCandidate] = []
     @State private var reviewing = false
+    @State private var pasting = false
     @State private var fromFolder = false
     @State private var message = ""
+    @State private var receipt = ""
     @State private var generation = UUID()
 
     var body: some View {
         List {
-            Section {
-                Label(sync.connected ? "已连接私人文件夹" : "记录默认只存本机", systemImage: "lock.shield.fill")
-                    .font(.headline).foregroundStyle(.teal)
-                if !sync.status.isEmpty { Text(sync.status).font(.subheadline) }
-                if sync.connected {
-                    Button("立即同步", systemImage: "arrow.triangle.2.circlepath") { Task { await sync.run(context) } }
-                    if !sync.pending.isEmpty {
-                        Button("核对 \(sync.pending.count) 条传入变更") {
-                            preview = sync.pending
-                            fromFolder = true
-                            reviewing = true
-                        }
+            if let file = receivedFile {
+                Section("收到的文件") {
+                    Text(file.lastPathComponent).lineLimit(2)
+                    Button("核对收到的 JSON", systemImage: "doc.badge.checkmark") {
+                        receivedFile = nil
+                        Task { await load(.success(file)) }
                     }
-                    Button("断开连接", role: .destructive) { sync.disconnect() }
-                } else {
-                    Button("连接同步文件夹", systemImage: "folder.badge.plus") { permission = true }
+                    Button("忽略", role: .cancel) { receivedFile = nil }
                 }
-            } header: { Text("文件同步") } footer: {
-                Text("请在「文件」中启用 Google Drive，选择含 Anxin-start.json 的未共享专用文件夹。若无法选择文件夹，请用下方单文件导入和导出。")
             }
             Section {
-                Button("导入安心 JSON", systemImage: "square.and.arrow.down") { pick(.records) }
+                ImportButton(title: "导入安心 JSON", icon: "square.and.arrow.down", id: "sync.import") { result in
+                    Task { await load(result) }
+                }
+                Button("粘贴 JSON", systemImage: "doc.on.clipboard") {
+                    pasting = true
+                    reviewing = true
+                }.accessibilityIdentifier("sync.paste")
+                if working { ProgressView("正在读取文件…") }
+                if !receipt.isEmpty { Label(receipt, systemImage: "checkmark.circle.fill").foregroundStyle(.teal) }
+            } header: { Text("导入饮食与训练") } footer: {
+                Text("找不到文件？先在下载页点分享 → 存储到文件 → 我的 iPhone。再点上方导入，选「浏览」→「我的 iPhone」。如果只看到文字，可复制全文并粘贴。")
+            }
+            folderControls
+            Section {
                 Button("导出饮食与训练", systemImage: "square.and.arrow.up") {
                     do {
                         document = DataFile(try Exchange(records: Journal.snapshot(context)).encode())
                         exporting = true
                     } catch { report(error) }
                 }
-                Button("筛选 ChatGPT 历史", systemImage: "doc.text.magnifyingglass") { pick(.history) }
-            } header: { Text("历史记录") } footer: {
-                Text("从 ChatGPT 数据导出包解压 conversations.json（不超过 32 MB）。仅在本机按关键词筛选本人消息，逐条核对后保存。不能直接读取账户。导出的安心文件为明文，请妥善保管。")
+                ImportButton(title: "筛选 ChatGPT 历史", icon: "doc.text.magnifyingglass", id: "sync.history") { result in
+                    Task { await load(result, history: true) }
+                }
+            } header: { Text("其他文件") } footer: {
+                Text("从 ChatGPT 数据导出包解压 conversations.json（不超过 32 MB）。仅在本机按关键词筛选本人消息，逐条核对后保存。导出的安心文件为明文，请妥善保管。")
             }
             Section {
                 NavigationLink { HealthReview() } label: { Label("核对 Apple 健康", systemImage: "heart.text.square.fill") }
             } footer: { Text("健康样本仅供单独核对，不进入同步文件夹。") }
-            if working || sync.busy { ProgressView("处理中…") }
         }
-        .disabled(working || sync.busy)
+        .disabled(working)
         .navigationTitle("同步")
         .alert("允许读写所选文件夹？", isPresented: $permission) {
-            Button("选择文件夹") { pick(.folder) }
+            Button("选择文件夹") { choosingFolder = true }
             Button("取消", role: .cancel) {}
         } message: {
             Text("连接后，每次回到前台会把全部饮食、已完成训练及之后的变更以明文写入文件夹，传入记录需核对后保存。删除会生成删除标记，旧文件仍保留。请勿选择共享目录。")
         }
-        .fileImporter(isPresented: $picking, allowedContentTypes: mode == .folder ? [.folder] : [.json]) { result in
-            Task { await load(result) }
+        .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
+            do {
+                let file = try result.get()
+                Task { await sync.run(context, connect: file) }
+            } catch { report(error) }
         }
         .fileExporter(isPresented: $exporting, document: document, contentType: .json, defaultFilename: "Anxin-\(UUID().uuidString)") { result in
             document = nil
             if case .failure(let error) = result { report(error) }
         }
-        .sheet(isPresented: $reviewing, onDismiss: { candidates = []; preview = [] }) {
-            if !candidates.isEmpty { CandidateList(items: candidates) }
-            else {
-                ChangePreview(items: preview) { selected in
-                    let changes = try Exchange.changes(from: selected, to: Journal.snapshot(context))
-                    guard Set(changes.map(\.id)) == Set(selected.map(\.id)) else { throw TransferError.stale }
-                    try Journal.apply(changes, to: context)
-                    if fromFolder {
-                        let keys = Set(changes.map(\.id))
-                        sync.pending.removeAll { keys.contains($0.id) }
-                        sync.status = "已保存 \(changes.count) 条变更。"
-                    }
-                    reviewing = false
-                }
-            }
+        .sheet(isPresented: $reviewing, onDismiss: clearPreview) {
+            if pasting { PasteForm(review: reviewText) }
+            else if !candidates.isEmpty { CandidateList(items: candidates) }
+            else { ChangePreview(items: preview, save: save) }
         }
         .alert("记录提示", isPresented: Binding(get: { !message.isEmpty }, set: { if !$0 { message = "" } })) {
             Button("好") {}
         } message: { Text(message) }
         .onChange(of: phase) { _, next in
             if next == .background {
-                generation = UUID()
                 reviewing = false
-                candidates = []
-                preview = []
+                clearPreview()
             }
         }
     }
 
-    private func pick(_ value: Mode) { mode = value; picking = true }
+    private var folderControls: some View {
+        Section {
+            Label(sync.connected ? "已连接私人文件夹" : "记录默认只存本机", systemImage: "lock.shield.fill")
+                .font(.headline).foregroundStyle(.teal)
+            if !sync.status.isEmpty { Text(sync.status).font(.subheadline) }
+            if sync.busy { ProgressView("正在同步文件夹…") }
+            if sync.connected {
+                Button("立即同步", systemImage: "arrow.triangle.2.circlepath") { Task { await sync.run(context) } }
+                if !sync.pending.isEmpty {
+                    Button("核对 \(sync.pending.count) 条传入变更") {
+                        preview = sync.pending
+                        fromFolder = true
+                        reviewing = true
+                    }
+                }
+                Button("断开连接", role: .destructive) { sync.disconnect() }
+            } else {
+                Button("连接同步文件夹", systemImage: "folder.badge.plus") { permission = true }
+            }
+        } header: { Text("文件同步") } footer: {
+            Text("若要持续同步，请在「文件」中启用 Google Drive，选择含 Anxin-start.json 的未共享专用文件夹。单次导入无需连接。")
+        }.disabled(sync.busy)
+    }
+
+    private func clearPreview() {
+        generation = UUID()
+        pasting = false
+        fromFolder = false
+        candidates = []
+        preview = []
+    }
+
+    private func save(_ selected: [JournalRecord]) throws {
+        let changes = try Exchange.changes(from: selected, to: Journal.snapshot(context))
+        guard Set(changes.map(\.id)) == Set(selected.map(\.id)) else { throw TransferError.stale }
+        try Journal.apply(changes, to: context)
+        if fromFolder {
+            let keys = Set(changes.map(\.id))
+            sync.pending.removeAll { keys.contains($0.id) }
+            sync.status = "已保存 \(changes.count) 条变更。"
+        }
+        receipt = "已保存 \(changes.count) 条变更"
+        reviewing = false
+    }
 
     private func report(_ error: Error) {
+        if (error as? CocoaError)?.code == .userCancelled { return }
         message = (error as? TransferError ?? .unavailable).localizedDescription
     }
 
-    @MainActor private func load(_ result: Result<URL, Error>) async {
+    private func prepare(_ incoming: [JournalRecord]) throws -> String? {
+        guard !incoming.isEmpty else { return "文件中没有记录。请选择含饮食与训练的安心 JSON，初始化文件仅用于连接文件夹。" }
+        preview = try Exchange.changes(from: incoming, to: Journal.snapshot(context))
+        guard !preview.isEmpty else { return "没有新记录，已跳过重复或较旧版本。" }
+        fromFolder = false
+        pasting = false
+        reviewing = true
+        return nil
+    }
+
+    @MainActor private func reviewText(_ text: String) async -> String? {
+        let token = generation
+        do {
+            let incoming = try await sync.io.readText(text)
+            guard token == generation, reviewing, pasting else { return nil }
+            return try prepare(incoming)
+        } catch { return (error as? TransferError ?? .unavailable).localizedDescription }
+    }
+
+    @MainActor private func load(_ result: Result<URL, Error>, history: Bool = false) async {
         let token = generation
         working = true
+        receipt = ""
         defer { working = false }
         do {
             let file = try result.get()
-            switch mode {
-            case .folder: await sync.run(context, connect: file)
-            case .records:
-                let incoming = try await sync.io.readFile(file)
-                guard generation == token else { return }
-                preview = try Exchange.changes(from: incoming, to: Journal.snapshot(context))
-                if preview.isEmpty { message = "没有新记录，已跳过重复或较旧版本。" }
-                else { fromFolder = false; reviewing = true }
-            case .history:
+            if history {
                 let items = try await sync.io.history(file)
                 guard generation == token else { return }
                 candidates = items
                 if items.isEmpty { message = "没有可识别的训练或饮食消息，请检查导出格式。" }
                 else { reviewing = true }
+            } else {
+                let incoming = try await sync.io.readFile(file)
+                guard generation == token else { return }
+                if let hint = try prepare(incoming) { message = hint }
             }
-        } catch { report(error) }
+        } catch { if generation == token { report(error) } }
+    }
+}
+
+// Give each provider a stable picker configuration, independent of folder selection.
+private struct ImportButton: View {
+    let title: String
+    let icon: String
+    let id: String
+    let completion: (Result<URL, Error>) -> Void
+    @State private var showing = false
+
+    var body: some View {
+        Button { showing = true } label: { Label(title, systemImage: icon) }
+            .accessibilityIdentifier(id)
+            .fileImporter(isPresented: $showing, allowedContentTypes: [.data], onCompletion: completion)
+    }
+}
+
+private struct PasteForm: View {
+    @Environment(\.dismiss) private var dismiss
+    let review: (String) async -> String?
+    @State private var raw = ""
+    @State private var failure: String?
+    @State private var reading = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextEditor(text: $raw)
+                        .font(.system(.footnote, design: .monospaced))
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .focused($focused)
+                        .frame(minHeight: 150)
+                        .accessibilityLabel("安心 JSON 全文")
+                        .accessibilityIdentifier("sync.text")
+                    HStack {
+                        PasteButton(payloadType: String.self) { strings in
+                            if let first = strings.first { raw = first; failure = nil }
+                        }
+                        Spacer()
+                        Button("清空") { raw = ""; failure = nil }.disabled(raw.isEmpty)
+                    }.buttonStyle(.borderless)
+                } header: { Text("粘贴完整 JSON 内容") } footer: {
+                    Text("请复制文件里的文字，不要复制下载链接。仅在本机解析，核对后才会保存。超过 1 MB 请使用文件导入。")
+                }
+                if let failure {
+                    Text(failure).foregroundStyle(.red).accessibilityIdentifier("sync.paste.error")
+                }
+            }
+            .disabled(reading)
+            .navigationTitle("粘贴 JSON").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("核对") {
+                        focused = false
+                        reading = true
+                        Task {
+                            failure = await review(raw)
+                            reading = false
+                        }
+                    }.disabled(reading || raw.isEmpty).accessibilityIdentifier("sync.review")
+                }
+            }
+        }
     }
 }
 

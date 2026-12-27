@@ -1,10 +1,14 @@
 import Foundation
 
 enum TransferError: LocalizedError {
-    case invalid, conflict, size, folder, unavailable, stale
+    case invalid, conflict, size, folder, unavailable, stale, archive, chatExport, pasteLimit, blank
     var errorDescription: String? {
         switch self {
-        case .invalid: "无法识别记录。请检查文件版本、日期、单位和数值。"
+        case .invalid: "无法识别安心数据。请选择转换后的安心 JSON，或粘贴包含 version 和 records 的完整内容。"
+        case .archive: "这是压缩包。请在「文件」App 轻点 ZIP 解压，再选择其中的安心 JSON。安装包和源码不含个人记录。"
+        case .chatExport: "这是列表格式。若是 conversations.json，请返回并选择「筛选 ChatGPT 历史」。"
+        case .pasteLimit: "粘贴内容超过 1 MB，请改用「导入安心 JSON」选择原文件。"
+        case .blank: "内容为空，请选择有记录的安心文件或粘贴完整 JSON。"
         case .conflict: "同一编号的记录有冲突。请先核对源文件，未覆盖本机记录。"
         case .size: "文件或记录过多，请分批导入，或将旧文件移出同步目录。"
         case .folder: "请选择包含空白 Anxin-start.json 的私人文件夹。也可以手动导入单个文件。"
@@ -59,6 +63,26 @@ struct Exchange: Codable {
     var version = 2
     var records: [JournalRecord]
     static let byteLimit = 16 * 1024 * 1024
+
+    static let pasteLimit = 1024 * 1024
+
+    // A manually selected document may have a generic UTI or a .txt suffix.
+    // Trust the validated payload only. Cloud folders still use the strict filename filter.
+    static func manualFile(_ data: Data) throws -> [JournalRecord] {
+        guard data.count <= byteLimit else { throw TransferError.size }
+        if data.starts(with: [0x50, 0x4b, 0x03, 0x04]) { throw TransferError.archive }
+        let payload = data.starts(with: [0xef, 0xbb, 0xbf]) ? data.dropFirst(3) : data
+        guard let first = payload.first(where: { ![9, 10, 13, 32].contains($0) }) else {
+            throw TransferError.blank
+        }
+        if first == 0x5b { throw TransferError.chatExport }
+        return try read(payload)
+    }
+
+    static func pasted(_ text: String) throws -> [JournalRecord] {
+        guard text.utf8.count <= pasteLimit else { throw TransferError.pasteLimit }
+        return try manualFile(Data(text.utf8))
+    }
 
     static func read(_ data: Data) throws -> [JournalRecord] {
         guard data.count <= byteLimit else { throw TransferError.size }

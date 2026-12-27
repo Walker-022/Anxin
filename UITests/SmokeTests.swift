@@ -31,3 +31,26 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons["meal.save"].isEnabled)
     }
 }
+
+extension SmokeTests {
+    func testLocalImportOptionsAndInvalidText() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-UITesting", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let sync = app.tabBars.buttons["同步"]
+        XCTAssertTrue(sync.waitForExistence(timeout: 30))
+        sync.tap()
+        XCTAssertTrue(app.buttons["sync.import"].waitForExistence(timeout: 20))
+        app.buttons["sync.paste"].tap()
+        let field = app.textViews["sync.text"]
+        XCTAssertTrue(field.waitForExistence(timeout: 20))
+        let review = app.buttons["sync.review"]
+        XCTAssertFalse(review.isEnabled)
+        field.tap()
+        field.typeText("notjson")
+        review.tap()
+        XCTAssertTrue(app.staticTexts["sync.paste.error"].waitForExistence(timeout: 20))
+        XCTAssertTrue(field.exists)
+    }
+}

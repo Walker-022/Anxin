@@ -145,3 +145,24 @@ extension StorageTests {
         XCTAssertEqual(try Journal.snapshot(reader), [row])
     }
 }
+
+extension StorageTests {
+    @MainActor func testMislabelledDownloadAndPasteUseSamePreview() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json.txt")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let row = JournalRecord(kind: .meal, date: Date(timeIntervalSince1970: 1_600_000_000),
+                                title: "示例", category: "午餐", nutrition: Nutrition(kcal: 150))
+        let payload = try Exchange(records: [row]).encode()
+        try payload.write(to: url)
+        let reader = FolderIO()
+        let file = try await reader.readFile(url)
+        let pasted = try await reader.readText(String(decoding: payload, as: UTF8.self))
+        let db = try LocalStore.open(temporary: true)
+        let context = db.mainContext
+        XCTAssertEqual(file, pasted)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Meal>()), 0)
+        try Journal.apply(file, to: context)
+        try Journal.apply(pasted, to: context)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Meal>()), 1)
+    }
+}

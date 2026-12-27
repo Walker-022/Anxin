@@ -78,6 +78,7 @@ private struct EntryView: View {
     @State private var failure = false
     @State private var session = UUID()
     @State private var route: Destination?
+    @State private var receivedFile: URL?
     @AppStorage("openBrief") private var openBrief = false
 
     var body: some View {
@@ -91,7 +92,7 @@ private struct EntryView: View {
                         .buttonStyle(.borderedProminent).disabled(privacy.busy)
                 }
             } else if let store {
-                HomeTabs(route: $route, session: $session).id(session)
+                HomeTabs(route: $route, session: $session, receivedFile: $receivedFile).id(session)
                     .modelContainer(store)
                     .environmentObject(health).environmentObject(privacy).environmentObject(reminder)
             } else if failure {
@@ -125,7 +126,14 @@ private struct EntryView: View {
             guard !Task.isCancelled, phase == .active, privacy.unlocked else { return }
             await health.refresh()
         }
-        .onOpenURL { url in if let target = Destination(link: url) { route = target } }
+        .onOpenURL { url in
+            if url.isFileURL && url.pathExtension.lowercased() == "json" {
+                // Wait for unlock and an explicit tap before accessing any document.
+                receivedFile = url
+                route = .sync
+            } else if let target = Destination(link: url) { route = target }
+        }
+        .onChange(of: session) { _, _ in receivedFile = nil }
         .onChange(of: openBrief, initial: true) { _, requested in
             if requested { route = .brief; openBrief = false }
         }
@@ -147,10 +155,12 @@ private struct EntryView: View {
 private struct HomeTabs: View {
     @Binding var route: Destination?
     @Binding var session: UUID
+    @Binding var receivedFile: URL?
     @Environment(\.modelContext) private var context
     @StateObject private var sync = FolderSync()
     @State private var tab: Destination = .today
     @State private var path = [Destination]()
+    @State private var syncPath = NavigationPath()
     @State private var day = Date.now
     @Environment(\.scenePhase) private var phase
     @EnvironmentObject private var health: HealthStore
@@ -171,7 +181,7 @@ private struct HomeTabs: View {
                 .tabItem { Label("训练", systemImage: "dumbbell.fill") }.tag(Destination.training)
             NavigationStack { DietView() }
                 .tabItem { Label("饮食", systemImage: "fork.knife") }.tag(Destination.diet)
-            NavigationStack { SyncView() }
+            NavigationStack(path: $syncPath) { SyncView(receivedFile: $receivedFile) }
                 .tabItem { Label("同步", systemImage: "arrow.triangle.2.circlepath") }.tag(Destination.sync)
             NavigationStack { SettingsView(session: $session) }
                 .tabItem { Label("设置", systemImage: "gearshape.fill") }.tag(Destination.settings)
@@ -189,6 +199,7 @@ private struct HomeTabs: View {
             } else {
                 tab = value
                 if value == .today { path = [] }
+                if value == .sync { syncPath = NavigationPath() }
             }
             route = nil
         }

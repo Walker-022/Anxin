@@ -51,3 +51,10 @@ except ValueError:
 else:
     raise AssertionError("Accepted an ineligible device")
 print("Accent colors and simulator selection OK")
+
+app_info = plistlib.loads((root / "Config/App.plist").read_bytes())
+assert app_info.get("LSSupportsOpeningDocumentsInPlace") is True
+assert any(t.get("LSItemContentTypes") == ["public.json"] and t.get("CFBundleTypeRole") == "Viewer"
+           for t in app_info["CFBundleDocumentTypes"])
+assert not app_info.get("UIFileSharingEnabled")
+print("JSON document handler OK")

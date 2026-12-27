@@ -137,3 +137,38 @@ extension ExchangeTests {
         XCTAssertFalse(JournalRecord(kind: .deleted, recorded: recordedExample).valid)
     }
 }
+
+extension ExchangeTests {
+    func testManualAndPastedPayloadShareValidation() throws {
+        let data = try Exchange(records: [meal]).encode()
+        let text = "\u{feff}  \n" + String(decoding: data, as: UTF8.self) + "\n"
+        let file = try Exchange.manualFile(Data(text.utf8))
+        let paste = try Exchange.pasted(text)
+        XCTAssertEqual(file, [meal])
+        XCTAssertEqual(file, paste)
+        XCTAssertEqual(try Exchange.changes(from: paste, to: file), [])
+    }
+
+    func testManualImportExplainsWrongDocument() {
+        let invalid: [(Data, TransferError)] = [
+            (Data([0x50, 0x4b, 0x03, 0x04]), .archive),
+            (Data("\n  []".utf8), .chatExport),
+            (Data(" \r\n\t".utf8), .blank),
+            (Data("https://example.com/download.json".utf8), .invalid),
+            (Data(#"{"version":2,"records":[{"kind":"meal"}]}"#.utf8), .invalid)
+        ]
+        for (data, expected) in invalid {
+            XCTAssertThrowsError(try Exchange.manualFile(data)) { XCTAssertEqual($0 as? TransferError, expected) }
+        }
+    }
+
+    func testManualLimitsAndEmptyStarter() throws {
+        XCTAssertThrowsError(try Exchange.pasted(String(repeating: "a", count: Exchange.pasteLimit + 1))) {
+            XCTAssertEqual($0 as? TransferError, .pasteLimit)
+        }
+        XCTAssertThrowsError(try Exchange.manualFile(Data(count: Exchange.byteLimit + 1))) {
+            XCTAssertEqual($0 as? TransferError, .size)
+        }
+        XCTAssertEqual(try Exchange.pasted(#"{"version":2,"records":[]}"#), [])
+    }
+}

@@ -57,7 +57,11 @@ actor FolderIO {
     }
 
     func readFile(_ file: URL) throws -> [JournalRecord] {
-        try scoped(file) { try Exchange.read(bytes(file, limit: Exchange.byteLimit)) }
+        try scoped(file) { try Exchange.manualFile(bytes(file, limit: Exchange.byteLimit)) }
+    }
+
+    func readText(_ text: String) throws -> [JournalRecord] {
+        try Exchange.pasted(text)
     }
 
     func history(_ file: URL) throws -> [HistoryCandidate] {
