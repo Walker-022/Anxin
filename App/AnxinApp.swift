@@ -132,6 +132,7 @@ private struct EntryView: View {
     }
 
     private func openStore() {
+        try? LegacyPrivacy.removeKey()
         do {
             #if DEBUG
             store = try LocalStore.open(temporary: ProcessInfo.processInfo.arguments.contains("-UITesting"))
@@ -146,6 +147,8 @@ private struct EntryView: View {
 private struct HomeTabs: View {
     @Binding var route: Destination?
     @Binding var session: UUID
+    @Environment(\.modelContext) private var context
+    @StateObject private var sync = FolderSync()
     @State private var tab: Destination = .today
     @State private var path = [Destination]()
     @State private var day = Date.now
@@ -168,10 +171,15 @@ private struct HomeTabs: View {
                 .tabItem { Label("训练", systemImage: "dumbbell.fill") }.tag(Destination.training)
             NavigationStack { DietView() }
                 .tabItem { Label("饮食", systemImage: "fork.knife") }.tag(Destination.diet)
-            NavigationStack { ChatView() }
-                .tabItem { Label("对话", systemImage: "bubble.left.and.bubble.right.fill") }.tag(Destination.chat)
+            NavigationStack { SyncView() }
+                .tabItem { Label("同步", systemImage: "arrow.triangle.2.circlepath") }.tag(Destination.sync)
             NavigationStack { SettingsView(session: $session) }
                 .tabItem { Label("设置", systemImage: "gearshape.fill") }.tag(Destination.settings)
+        }
+        .environmentObject(sync)
+        .task(id: phase) {
+            guard phase == .active, sync.connected else { return }
+            await sync.run(context)
         }
         .onChange(of: route, initial: true) { _, value in
             guard let value else { return }

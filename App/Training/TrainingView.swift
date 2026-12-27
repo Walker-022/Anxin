@@ -107,12 +107,14 @@ struct TrainingView: View {
                 }
                 ForEach(sessions) { session in
                     Button {
-                        perform { modal = .review(session, try WorkoutData.decode(session.details)) }
+                        perform { modal = .review(session, session.setCount == 0 ? [] : try WorkoutData.decode(session.details)) }
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(session.title).font(.headline)
                             Text(session.date, format: .dateTime.year().month().day().hour().minute())
-                            Text("\(session.setCount) 组 · \(trainingNumber(session.volume)) kg · \(session.durationMinutes) 分钟")
+                            if session.setCount > 0 { Text("\(session.setCount) 组 · \(trainingNumber(session.volume)) kg") }
+                            else { Text("未记录组数") }
+                            if session.durationMinutes > 0 { Text("\(session.durationMinutes) 分钟") }
                         }
                         .font(.subheadline)
                         .foregroundStyle(.primary)
@@ -150,7 +152,9 @@ struct TrainingView: View {
             Button("确认删除", role: .destructive) {
                 perform {
                     switch item {
-                    case .session(let session): context.delete(session)
+                    case .session(let session):
+                        if let key = session.syncID { context.insert(RemovedRecord(key: key, revision: session.revision)) }
+                        context.delete(session)
                     case .draft(let draft): context.delete(draft)
                     case .plan(let plan): context.delete(plan)
                     }
@@ -224,8 +228,8 @@ private struct WorkoutSummary: View {
             List {
                 Section {
                     Text(session.date, format: .dateTime.year().month().day().hour().minute())
-                    LabeledContent("用时", value: "\(session.durationMinutes) 分钟")
-                    LabeledContent("总训练量", value: "\(trainingNumber(session.volume)) kg")
+                    LabeledContent("用时", value: session.durationMinutes > 0 ? "\(session.durationMinutes) 分钟" : "未记录")
+                    LabeledContent("总训练量", value: moves.isEmpty ? "未记录" : "\(trainingNumber(session.volume)) kg")
                 }
                 ForEach(moves) { move in
                     Section(move.name) {

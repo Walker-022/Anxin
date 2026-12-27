@@ -65,3 +65,46 @@ extension StorageTests {
         XCTAssertEqual(input.values.first, "116")
     }
 }
+
+extension StorageTests {
+    @MainActor func testTwoDatabasesRoundTripAndDeletion() throws {
+        let first = try LocalStore.open(temporary: true)
+        let second = try LocalStore.open(temporary: true)
+        let a = first.mainContext
+        let b = second.mainContext
+        a.insert(ChatMemory(text: "private"))
+        let item = Meal(date: .now, category: "早餐", name: "测试", total: Nutrition(kcal: 100))
+        a.insert(item)
+        let moves = [LiftingMove(name: "卧推", sets: [.init(kilograms: 35, reps: 8, reserve: 1)])]
+        a.insert(try WorkoutSession(date: .now, title: "训练", durationMinutes: 10, moves: moves))
+        try a.save()
+        let payload = try Exchange(records: Journal.snapshot(a)).encode()
+        XCTAssertFalse(String(decoding: payload, as: UTF8.self).contains("private"))
+        let imported = try Exchange.read(payload)
+        try Journal.apply(imported, to: b)
+        try Journal.apply(imported, to: b)
+        XCTAssertEqual(try b.fetchCount(FetchDescriptor<Meal>()), 1)
+        XCTAssertEqual(try b.fetchCount(FetchDescriptor<WorkoutSession>()), 1)
+        XCTAssertTrue(try Exchange.changes(from: Journal.snapshot(b), to: Journal.snapshot(a)).isEmpty)
+        let id = try XCTUnwrap(item.syncID)
+        a.insert(RemovedRecord(key: id, revision: item.revision))
+        a.delete(item)
+        try a.save()
+        try Journal.apply(Journal.snapshot(a), to: b)
+        try Journal.apply(imported, to: b)
+        XCTAssertEqual(try b.fetchCount(FetchDescriptor<Meal>()), 0)
+        XCTAssertEqual(try b.fetchCount(FetchDescriptor<RemovedRecord>()), 1)
+        try LocalStore.clear(b)
+        XCTAssertEqual(try b.fetchCount(FetchDescriptor<RemovedRecord>()), 0)
+    }
+
+    @MainActor func testNotesPreserveMissingData() throws {
+        let db = try LocalStore.open(temporary: true)
+        let rows = [JournalRecord(kind: .workout, date: .now, title: "走路"),
+                    JournalRecord(kind: .meal, date: .now, title: "水果", category: "加餐")]
+        try Journal.apply(rows, to: db.mainContext)
+        let saved = try Journal.snapshot(db.mainContext)
+        XCTAssertEqual(saved.count, 2)
+        XCTAssertTrue(saved.allSatisfy { $0.moves == nil && $0.minutes == nil && $0.nutrition == nil })
+    }
+}

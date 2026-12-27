@@ -4,6 +4,8 @@ import Charts
 
 @Model
 final class Meal {
+    var syncID: UUID?
+    var revision: Int64?
     var date: Date
     var category: String
     var name: String
@@ -27,7 +29,7 @@ final class Meal {
     }
 }
 
-let mealCategories = ["早餐", "午餐", "晚餐", "加餐"]
+let mealCategories = JournalRecord.categories
 
 struct DietView: View {
     private struct MealSheet: Identifiable {
@@ -65,6 +67,7 @@ struct DietView: View {
         .alert("删除这条饮食记录？", isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }),
                presenting: deletion) { meal in
             Button("删除", role: .destructive) {
+                if let key = meal.syncID { context.insert(RemovedRecord(key: key, revision: meal.revision)) }
                 context.delete(meal)
                 do { try context.save() } catch { context.rollback(); failed = true }
             }
@@ -117,6 +120,7 @@ private struct DietWeek: View {
                 intake("蛋白质", total.protein, protein, "克", .teal)
                 Text("碳水 \(total.carbs, specifier: "%.1f") 克 · 脂肪 \(total.fat, specifier: "%.1f") 克")
                     .font(.subheadline).foregroundStyle(.secondary)
+                if entries.contains(where: { !$0.total.valid }) { Text("合计仅含已填写营养量的餐点。").font(.caption) }
             }.padding(.vertical, 6)
         }
         Section {
@@ -131,8 +135,9 @@ private struct DietWeek: View {
                         if let grams = meal.portionGrams {
                             Text("\(grams.formatted()) 克").font(.caption).foregroundStyle(.secondary)
                         }
-                        Text("\(meal.kcal, specifier: "%.0f") 千卡 · 蛋白质 \(meal.protein, specifier: "%.1f") 克")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                        if !meal.total.valid { Text("未记录营养量").font(.caption).foregroundStyle(.secondary) }
+                        else { Text("\(meal.kcal, specifier: "%.0f") 千卡 · 蛋白质 \(meal.protein, specifier: "%.1f") 克")
+                            .font(.subheadline).foregroundStyle(.secondary) }
                     }
                 }.buttonStyle(.plain)
                  .accessibilityIdentifier("diet.mealRow")

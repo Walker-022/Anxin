@@ -34,7 +34,7 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>验证身份后访问你的个人记录。</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>经你选择，只读步数、活动能量、睡眠和体重，用于本机趋势和晨报。</string>
+	<string>经你选择，读取步数、活动能量、睡眠和体重以生成本机趋势与晨报。另可选择只读训练和营养样本供本机核对与导出。</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

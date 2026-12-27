@@ -5,7 +5,7 @@ import SwiftData
 enum LocalStore {
     static func open(temporary: Bool = false) throws -> ModelContainer {
         let schema = Schema([Meal.self, WorkoutPlan.self, WorkoutDraft.self, WorkoutSession.self,
-                             ChatMemory.self, ChatMessage.self])
+                             RemovedRecord.self, ChatMemory.self, ChatMessage.self])
         let config: ModelConfiguration
         if temporary {
             config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
@@ -28,6 +28,7 @@ enum LocalStore {
 
     static func clear(_ context: ModelContext) throws {
         do {
+            try context.delete(model: RemovedRecord.self)
             try context.delete(model: Meal.self)
             try context.delete(model: WorkoutSession.self)
             try context.delete(model: WorkoutDraft.self)

@@ -6,6 +6,8 @@ final class SmokeTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-UITesting", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
+        XCTAssertFalse(app.tabBars.buttons["对话"].exists)
+        XCTAssertTrue(app.tabBars.buttons["同步"].waitForExistence(timeout: 12))
         XCTAssertTrue(app.tabBars.buttons["饮食"].waitForExistence(timeout: 12))
         app.tabBars.buttons["饮食"].tap()
         app.buttons["diet.add"].tap()

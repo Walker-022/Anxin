@@ -34,7 +34,7 @@ struct DailyBrief {
 }
 
 enum Destination: String {
-    case today, training, diet, chat, settings, health, brief
+    case today, training, diet, sync, settings, health, brief
 
     init?(link: URL) {
         guard link.scheme == "anxin", let host = link.host else { return nil }

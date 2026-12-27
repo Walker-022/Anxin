@@ -3,6 +3,8 @@ import SwiftData
 
 @Model
 final class WorkoutSession {
+    var syncID: UUID?
+    var revision: Int64?
     var date: Date
     var title: String
     var durationMinutes: Int
@@ -16,7 +18,7 @@ final class WorkoutSession {
         self.durationMinutes = durationMinutes
         self.setCount = moves.reduce(0) { $0 + $1.sets.count }
         self.volume = moves.reduce(0) { $0 + $1.volume }
-        self.details = try WorkoutData.encode(moves)
+        self.details = moves.isEmpty ? Data() : try WorkoutData.encode(moves)
     }
 }
 

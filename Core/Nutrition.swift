@@ -1,6 +1,6 @@
 import Foundation
 
-struct Nutrition: Equatable {
+struct Nutrition: Equatable, Codable {
     var kcal = 0.0
     var protein = 0.0
     var carbs = 0.0

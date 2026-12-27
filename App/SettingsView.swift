@@ -8,6 +8,8 @@ struct SettingsView: View {
     @EnvironmentObject private var privacy: PrivacyScreen
     @EnvironmentObject private var reminder: Reminder
     @AppStorage("screenLock") private var locked = false
+    @EnvironmentObject private var sync: FolderSync
+    @State private var removeLegacy = false
     @State private var confirm = false
     @State private var message = ""
     @State private var clearing = false
@@ -42,14 +44,26 @@ struct SettingsView: View {
                         else { message = privacy.error ?? "验证未完成" }
                     }
                 })).disabled(privacy.busy)
-                Text("饮食、训练、对话和记忆仅保存在本机数据库，排除在设备备份之外。卸载会丢失记录。联网对话需单独确认，API 密钥存于钥匙串，卸载前请主动清除。")
+                Text("本机数据库不随设备备份。只有主动导出或连接文件夹后，饮食和已完成训练才会写入所选位置。卸载会删除本机记录。")
                 Text("锁屏添加「安心」可快速打开晨报。训练页可开启组间休息实时活动，倒计时会显示在锁屏和支持的灵动岛上。")
             } header: { Text("隐私与使用") }
             Section {
+                Button("清理旧版对话与记忆", role: .destructive) { removeLegacy = true }
+                    .confirmationDialog("永久删除旧版对话与记忆？不会影响饮食和训练。", isPresented: $removeLegacy, titleVisibility: .visible) {
+                        Button("永久删除", role: .destructive) {
+                            do {
+                                try LegacyPrivacy.removeKey()
+                                try context.delete(model: ChatMemory.self)
+                                try context.delete(model: ChatMessage.self)
+                                try context.save()
+                                message = "已清理旧版数据。"
+                            } catch { context.rollback(); message = "清理失败，请稍后重试。" }
+                        }
+                    }
                 Button("清除本机全部数据", role: .destructive) { confirm = true }
-            } footer: { Text("不会删除 Apple 健康原始数据，也不会撤回已发送至在线服务的信息。系统权限需在设置中管理。") }
+            } footer: { Text("不会删除 Apple 健康原始数据，也不会删除已导出文件或云端副本。系统权限需在设置中管理。") }
         }.navigationTitle("设置")
-        .disabled(reminder.busy || clearing)
+        .disabled(reminder.busy || clearing || sync.busy)
         .alert("永久清除本机记录、密钥和设置？", isPresented: $confirm) {
             Button("清除", role: .destructive) { Task { await erase() } }
             Button("取消", role: .cancel) {}
@@ -61,7 +75,8 @@ struct SettingsView: View {
         clearing = true
         defer { clearing = false }
         do {
-            try ChatPrivacy.reset()
+            sync.disconnect()
+            try LegacyPrivacy.removeKey()
             try LocalStore.clear(context)
             health.reset()
             await reminder.set(false)

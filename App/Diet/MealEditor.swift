@@ -89,6 +89,7 @@ struct MealEditor: View {
         guard let total else { return }
         let weight = input.perHundred ? input.weight : nil
         if let meal {
+            meal.revision = JournalRecord.stamp(after: meal.revision)
             meal.name = trimmed
             meal.category = category
             meal.kcal = total.kcal
