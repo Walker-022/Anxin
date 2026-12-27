@@ -30,7 +30,7 @@ private actor ReviewReader {
         try await store.requestAuthorization(toShare: [], read: types)
         try Task.checkCancellation()
         let predicate = HKQuery.predicateForSamples(withStart: date, end: end, options: .strictStartDate)
-        let query = HKSampleQueryDescriptor(predicates: [.workout(predicate: predicate)], sortDescriptors: [], limit: 20001)
+        let query = HKSampleQueryDescriptor(predicates: [.workout(predicate)], sortDescriptors: [], limit: 20001)
         let sessions = try await query.result(for: store)
         guard sessions.count <= 20000 else { throw TransferError.size }
         var result = sessions.map { item in

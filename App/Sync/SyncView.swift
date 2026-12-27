@@ -138,6 +138,8 @@ private struct ChangePreview: View {
     @Environment(\.dismiss) private var dismiss
     let items: [JournalRecord]
     let save: ([JournalRecord]) throws -> Void
+    @Environment(\.modelContext) private var context
+    @State private var previous: [UUID: JournalRecord] = [:]
     @State private var selection = Set<UUID>()
     @State private var failure = ""
     @State private var confirm = false
@@ -155,7 +157,11 @@ private struct ChangePreview: View {
                         HStack {
                             Image(systemName: selection.contains(row.id) ? "checkmark.circle.fill" : "circle")
                             VStack(alignment: .leading) {
-                                Text(row.title ?? "删除记录").font(.headline)
+                                if let old = previous[row.id], let title = old.title {
+                                    Text(row.kind == .deleted ? "将删除 · " + title : "将替换 · " + title).font(.caption)
+                                    if let date = old.date { Text(date, style: .date).font(.caption) }
+                                }
+                                Text(row.title ?? "删除标记").font(.headline)
                                 if let day = row.date { Text(day, style: .date) }
                                 if let n = row.nutrition {
                                     Text("\(row.category ?? "") · \(n.kcal.formatted()) 千卡 · 蛋白质 \(n.protein.formatted()) 克")
@@ -163,7 +169,13 @@ private struct ChangePreview: View {
                                 }
                                 if row.kind == .workout {
                                     Text(row.minutes.map { "\($0) 分钟" } ?? "未记录时长")
-                                    if let moves = row.moves { Text(moves.map(\.name).joined(separator: "、")) }
+                                    if let moves = row.moves {
+                                        ForEach(moves) { move in
+                                            Text(move.name + " · " + move.sets.map {
+                                                "\(trainingNumber($0.kilograms)) kg × \($0.reps)"
+                                            }.joined(separator: "、"))
+                                        }
+                                    }
                                 }
                                 Text(row.id.uuidString).font(.caption2).foregroundStyle(.secondary)
                             }.foregroundStyle(row.kind == .deleted ? Color.red : Color.primary)
@@ -172,6 +184,10 @@ private struct ChangePreview: View {
                 }
             }
             .navigationTitle("核对变更")
+            .task {
+                do { previous = try Exchange.latest(Journal.snapshot(context)) }
+                catch { failure = "读取已有记录失败，请重试。" }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

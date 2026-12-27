@@ -46,6 +46,11 @@ final class ExchangeTests: XCTestCase {
         XCTAssertEqual(try Exchange.read(Exchange(records: rows).encode()), rows)
     }
 
+    func testBriefRespectsUnknownNutrition() {
+        let brief = DailyBrief(sleepHours: nil, yesterday: Nutrition(), workouts: 0, trainedYesterday: false)
+        XCTAssertTrue(brief.details.contains { $0.contains("尚未填写营养量") })
+    }
+
     func testInvalidFields() {
         var bad = meal
         bad.grams = -1

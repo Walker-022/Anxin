@@ -108,3 +108,20 @@ extension StorageTests {
         XCTAssertTrue(saved.allSatisfy { $0.moves == nil && $0.minutes == nil && $0.nutrition == nil })
     }
 }
+
+extension StorageTests {
+    func testCoordinatedFileRead() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let row = JournalRecord(kind: .workout, date: Date(timeIntervalSince1970: 1_700_000_000), title: "骑行")
+        try Exchange(records: [row]).encode().write(to: url, options: .atomic)
+        let io = FolderIO()
+        let imported = try await io.readFile(url)
+        XCTAssertEqual(imported, [row])
+        try Data("{}".utf8).write(to: url, options: .atomic)
+        do {
+            _ = try await io.readFile(url)
+            XCTFail("Invalid data accepted")
+        } catch TransferError.invalid {}
+    }
+}

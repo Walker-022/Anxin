@@ -24,7 +24,9 @@ struct DailyBrief {
         }
         lines.append("过去 7 天完成了 \(workouts) 次训练。" +
             (trainedYesterday ? "今天可选择休息，或练习不同肌群。" : "训练前，先用轻重量热身。"))
-        if let yesterday {
+        if yesterday == Nutrition() {
+            lines.append("昨天记下了餐点，尚未填写营养量。")
+        } else if let yesterday {
             lines.append("昨天已记录 \(Int(yesterday.kcal.rounded())) 千卡，蛋白质 \(Int(yesterday.protein.rounded())) 克。数据只包含你填写的部分。")
         } else {
             lines.append("昨天没有饮食记录。今天可以从早餐开始，记下食物与份量。")

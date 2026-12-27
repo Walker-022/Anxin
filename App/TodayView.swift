@@ -63,7 +63,7 @@ struct TodayView: View {
                         LabeledContent("增肌训练", value: "近 7 天 \(workouts.count) 次")
                     }
                     Button { tab = .diet } label: {
-                        LabeledContent("今日饮食", value: "\(Int(current.kcal.rounded())) 千卡 · 蛋白质 \(Int(current.protein.rounded())) 克")
+                        LabeledContent("今日饮食", value: current == Nutrition() ? "暂无营养量" : "\(Int(current.kcal.rounded())) 千卡 · 蛋白质 \(Int(current.protein.rounded())) 克")
                     }
                     Button("同步与历史核对", systemImage: "arrow.triangle.2.circlepath") { tab = .sync }
                 }
