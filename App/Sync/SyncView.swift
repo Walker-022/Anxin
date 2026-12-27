@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
+import UIKit
 
 struct SyncView: View {
     @Binding var receivedFile: URL?
@@ -12,11 +13,21 @@ struct SyncView: View {
     @State private var exporting = false
     @State private var document: DataFile?
     @State private var working = false
-    @State private var preview: [JournalRecord] = []
-    @State private var candidates: [HistoryCandidate] = []
-    @State private var reviewing = false
-    @State private var pasting = false
-    @State private var fromFolder = false
+    // The presentation and its payload must change together, including on the first tap.
+    private enum Review: Identifiable {
+        case paste(UUID)
+        case history([HistoryCandidate])
+        case changes([JournalRecord], fromFolder: Bool)
+
+        var id: String {
+            switch self {
+            case .paste(let token): return token.uuidString
+            case .history: return "history"
+            case .changes: return "changes"
+            }
+        }
+    }
+    @State private var review: Review?
     @State private var message = ""
     @State private var receipt = ""
     @State private var generation = UUID()
@@ -38,8 +49,7 @@ struct SyncView: View {
                     Task { await load(result) }
                 }
                 Button("粘贴 JSON", systemImage: "doc.on.clipboard") {
-                    pasting = true
-                    reviewing = true
+                    review = .paste(UUID())
                 }.accessibilityIdentifier("sync.paste")
                 if working { ProgressView("正在读取文件…") }
                 if !receipt.isEmpty { Label(receipt, systemImage: "checkmark.circle.fill").foregroundStyle(.teal) }
@@ -82,18 +92,23 @@ struct SyncView: View {
             document = nil
             if case .failure(let error) = result { report(error) }
         }
-        .sheet(isPresented: $reviewing, onDismiss: clearPreview) {
-            if pasting { PasteForm(review: reviewText) }
-            else if !candidates.isEmpty { CandidateList(items: candidates) }
-            else { ChangePreview(items: preview, save: save) }
+        .sheet(item: $review) { screen in
+            switch screen {
+            case .paste(let token):
+                PasteForm { text in await reviewText(text, token: token) }
+            case .history(let items):
+                CandidateList(items: items)
+            case .changes(let items, let fromFolder):
+                ChangePreview(items: items) { try save($0, fromFolder: fromFolder) }
+            }
         }
         .alert("记录提示", isPresented: Binding(get: { !message.isEmpty }, set: { if !$0 { message = "" } })) {
             Button("好") {}
         } message: { Text(message) }
         .onChange(of: phase) { _, next in
             if next == .background {
-                reviewing = false
-                clearPreview()
+                generation = UUID()
+                review = nil
             }
         }
     }
@@ -108,9 +123,7 @@ struct SyncView: View {
                 Button("立即同步", systemImage: "arrow.triangle.2.circlepath") { Task { await sync.run(context) } }
                 if !sync.pending.isEmpty {
                     Button("核对 \(sync.pending.count) 条传入变更") {
-                        preview = sync.pending
-                        fromFolder = true
-                        reviewing = true
+                        review = .changes(sync.pending, fromFolder: true)
                     }
                 }
                 Button("断开连接", role: .destructive) { sync.disconnect() }
@@ -122,15 +135,7 @@ struct SyncView: View {
         }.disabled(sync.busy)
     }
 
-    private func clearPreview() {
-        generation = UUID()
-        pasting = false
-        fromFolder = false
-        candidates = []
-        preview = []
-    }
-
-    private func save(_ selected: [JournalRecord]) throws {
+    private func save(_ selected: [JournalRecord], fromFolder: Bool) throws {
         let changes = try Exchange.changes(from: selected, to: Journal.snapshot(context))
         guard Set(changes.map(\.id)) == Set(selected.map(\.id)) else { throw TransferError.stale }
         try Journal.apply(changes, to: context)
@@ -140,7 +145,7 @@ struct SyncView: View {
             sync.status = "已保存 \(changes.count) 条变更。"
         }
         receipt = "已保存 \(changes.count) 条变更"
-        reviewing = false
+        review = nil
     }
 
     private func report(_ error: Error) {
@@ -150,19 +155,16 @@ struct SyncView: View {
 
     private func prepare(_ incoming: [JournalRecord]) throws -> String? {
         guard !incoming.isEmpty else { return "文件中没有记录。请选择含饮食与训练的安心 JSON，初始化文件仅用于连接文件夹。" }
-        preview = try Exchange.changes(from: incoming, to: Journal.snapshot(context))
+        let preview = try Exchange.changes(from: incoming, to: Journal.snapshot(context))
         guard !preview.isEmpty else { return "没有新记录，已跳过重复或较旧版本。" }
-        fromFolder = false
-        pasting = false
-        reviewing = true
+        review = .changes(preview, fromFolder: false)
         return nil
     }
 
-    @MainActor private func reviewText(_ text: String) async -> String? {
-        let token = generation
+    @MainActor private func reviewText(_ text: String, token: UUID) async -> String? {
         do {
             let incoming = try await sync.io.readText(text)
-            guard token == generation, reviewing, pasting else { return nil }
+            guard case .paste(let current) = review, token == current else { return nil }
             return try prepare(incoming)
         } catch { return (error as? TransferError ?? .unavailable).localizedDescription }
     }
@@ -177,9 +179,8 @@ struct SyncView: View {
             if history {
                 let items = try await sync.io.history(file)
                 guard generation == token else { return }
-                candidates = items
                 if items.isEmpty { message = "没有可识别的训练或饮食消息，请检查导出格式。" }
-                else { reviewing = true }
+                else { review = .history(items) }
             } else {
                 let incoming = try await sync.io.readFile(file)
                 guard generation == token else { return }
@@ -204,26 +205,54 @@ private struct ImportButton: View {
     }
 }
 
+// Preserve ASCII JSON punctuation when text is typed or pasted.
+private struct JSONEditor: UIViewRepresentable {
+    @Binding var text: String
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var binding: Binding<String>
+        init(_ binding: Binding<String>) { self.binding = binding }
+        func textViewDidChange(_ textView: UITextView) { binding.wrappedValue = textView.text }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator($text) }
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.delegate = context.coordinator
+        view.accessibilityIdentifier = "sync.text"
+        view.accessibilityLabel = "安心 JSON 全文"
+        view.smartQuotesType = .no
+        view.smartDashesType = .no
+        view.smartInsertDeleteType = .no
+        view.autocorrectionType = .no
+        view.spellCheckingType = .no
+        view.autocapitalizationType = .none
+        view.font = .monospacedSystemFont(ofSize: 14, weight: .regular)
+        view.adjustsFontForContentSizeCategory = true
+        view.backgroundColor = .clear
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        context.coordinator.binding = $text
+        if view.text != text { view.text = text }
+    }
+}
+
 private struct PasteForm: View {
     @Environment(\.dismiss) private var dismiss
     let review: (String) async -> String?
     @State private var raw = ""
     @State private var failure: String?
     @State private var reading = false
-    @FocusState private var focused: Bool
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextEditor(text: $raw)
-                        .font(.system(.footnote, design: .monospaced))
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                        .focused($focused)
-                        .frame(minHeight: 150)
-                        .accessibilityLabel("安心 JSON 全文")
-                        .accessibilityIdentifier("sync.text")
+                    JSONEditor(text: $raw)
+                        .frame(height: 180)
                     HStack {
                         PasteButton(payloadType: String.self) { strings in
                             if let first = strings.first { raw = first; failure = nil }
@@ -244,7 +273,6 @@ private struct PasteForm: View {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("核对") {
-                        focused = false
                         reading = true
                         Task {
                             failure = await review(raw)

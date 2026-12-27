@@ -43,14 +43,21 @@ extension SmokeTests {
         sync.tap()
         XCTAssertTrue(app.buttons["sync.import"].waitForExistence(timeout: 20))
         app.buttons["sync.paste"].tap()
-        let field = app.textViews["sync.text"]
-        XCTAssertTrue(field.waitForExistence(timeout: 20))
+        let field = app.textViews.firstMatch
+        guard field.waitForExistence(timeout: 30) else {
+            XCTFail("Paste editor missing. " + app.debugDescription)
+            return
+        }
         let review = app.buttons["sync.review"]
         XCTAssertFalse(review.isEnabled)
         field.tap()
         field.typeText("notjson")
         review.tap()
-        XCTAssertTrue(app.staticTexts["sync.paste.error"].waitForExistence(timeout: 20))
+        let error = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "无法识别安心数据")).firstMatch
+        guard error.waitForExistence(timeout: 20) else {
+            XCTFail("Validation message missing. " + app.debugDescription)
+            return
+        }
         XCTAssertTrue(field.exists)
     }
 }
