@@ -30,20 +30,26 @@ final class Meal {
 let mealCategories = ["早餐", "午餐", "晚餐", "加餐"]
 
 struct DietView: View {
-    private struct NewMeal: Identifiable {
+    private struct MealSheet: Identifiable {
         let id = UUID()
         let date: Date
+        var meal: Meal? = nil
     }
 
     @Environment(\.scenePhase) private var phase
     @State private var day = MealDay()
-    @State private var draft: NewMeal?
+    @Environment(\.modelContext) private var context
+    @State private var draft: MealSheet?
+    @State private var deletion: Meal?
+    @State private var failed = false
     @State private var goals = false
 
     var body: some View {
         List {
             DatePicker("记录日期", selection: Binding(get: { day.date }, set: { day.select($0) }), in: ...Date.now, displayedComponents: .date)
-            DietWeek(date: day.date, add: startMeal)
+            DietWeek(date: day.date, add: startMeal, edit: { meal in
+                draft = MealSheet(date: meal.date, meal: meal)
+            }, delete: { deletion = $0 })
         }
         .navigationTitle("饮食")
         .toolbar {
@@ -53,8 +59,18 @@ struct DietView: View {
                     .accessibilityIdentifier("diet.add")
             }
         }
-        .sheet(item: $draft) { MealEditor(date: $0.date) }
+        // Keep presentation on the screen, independent of which list sections are visible.
+        .sheet(item: $draft) { MealEditor(date: $0.date, meal: $0.meal) }
         .sheet(isPresented: $goals) { GoalEditor() }
+        .alert("删除这条饮食记录？", isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }),
+               presenting: deletion) { meal in
+            Button("删除", role: .destructive) {
+                context.delete(meal)
+                do { try context.save() } catch { context.rollback(); failed = true }
+            }
+            Button("取消", role: .cancel) {}
+        }
+        .alert("删除失败，记录已保留", isPresented: $failed) { Button("好") {} }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in day.refresh() }
         .onChange(of: phase, initial: true) { _, state in
             if state == .active { day.refresh() }
@@ -63,25 +79,26 @@ struct DietView: View {
 
     private func startMeal() {
         day.refresh()
-        draft = NewMeal(date: day.date)
+        draft = MealSheet(date: day.date)
     }
 }
 
 private struct DietWeek: View {
     let date: Date
     let add: () -> Void
+    let edit: (Meal) -> Void
+    let delete: (Meal) -> Void
     @Query private var meals: [Meal]
-    @Environment(\.modelContext) private var context
     @AppStorage("energyGoal") private var energy = 0
     @AppStorage("proteinGoal") private var protein = 0
-    @State private var edit: Meal?
-    @State private var deletion: Meal?
-    @State private var failed = false
     @State private var metric = 0
 
-    init(date: Date, add: @escaping () -> Void) {
+    init(date: Date, add: @escaping () -> Void,
+         edit: @escaping (Meal) -> Void, delete: @escaping (Meal) -> Void) {
         self.date = date
         self.add = add
+        self.edit = edit
+        self.delete = delete
         let calendar = Calendar.current
         let day = calendar.startOfDay(for: date)
         let start = calendar.date(byAdding: .day, value: -6, to: day) ?? day
@@ -108,7 +125,7 @@ private struct DietWeek: View {
                                        description: Text("选择常用食物，或按包装标签填写。"))
             }
             ForEach(entries) { meal in
-                Button { edit = meal } label: {
+                Button { edit(meal) } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("\(meal.category) · \(meal.name)").foregroundStyle(.primary)
                         if let grams = meal.portionGrams {
@@ -120,7 +137,7 @@ private struct DietWeek: View {
                 }.buttonStyle(.plain)
                  .accessibilityIdentifier("diet.mealRow")
                  .swipeActions {
-                     Button("删除", role: .destructive) { deletion = meal }
+                     Button("删除", role: .destructive) { delete(meal) }
                  }
             }
             Button("记一餐", systemImage: "plus.circle.fill") { add() }
@@ -139,16 +156,7 @@ private struct DietWeek: View {
                 AxisMarks(values: .stride(by: .day)) { _ in AxisValueLabel(format: .dateTime.day()) }
             }.frame(height: 145)
         } header: { Text("截至所选日期的 7 天") } footer: { Text("图表统计已记录的总量，空白不代表没有进食。") }
-        .sheet(item: $edit) { MealEditor(date: $0.date, meal: $0) }
-        .alert("删除这条饮食记录？", isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }),
-               presenting: deletion) { meal in
-            Button("删除", role: .destructive) {
-                context.delete(meal)
-                do { try context.save() } catch { context.rollback(); failed = true }
-            }
-            Button("取消", role: .cancel) {}
-        }
-        .alert("删除失败，记录已保留", isPresented: $failed) { Button("好") {} }
+
     }
 
     private func intake(_ name: String, _ amount: Double, _ goal: Int, _ unit: String, _ color: Color) -> some View {

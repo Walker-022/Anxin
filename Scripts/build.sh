@@ -8,6 +8,7 @@ mkdir -p "$output"
 base=(-project Anxin.xcodeproj -scheme Anxin -derivedDataPath "$derived")
 if [[ "${1:-all}" != ipa ]]; then
     device=$(xcodebuild "${base[@]}" -showdestinations | python3 Scripts/select_simulator.py)
+    xcrun simctl boot "$device" || xcrun simctl bootstatus "$device" -b
     xcodebuild "${base[@]}" -destination "platform=iOS Simulator,id=$device" -configuration Debug \
         -parallel-testing-enabled NO -resultBundlePath "$output/Test-$(date +%s).xcresult" test
     [[ "${1:-all}" == test ]] && exit 0

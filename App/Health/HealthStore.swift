@@ -161,7 +161,7 @@ private actor HealthReader {
         let range = HKQuery.predicateForSamples(withStart: first, end: now)
         let query = HKStatisticsCollectionQueryDescriptor(
             predicate: .quantitySample(type: type, predicate: range),
-            options: latest ? .discreteMostRecent : .cumulativeSum,
+            options: latest ? .mostRecent : .cumulativeSum,
             anchorDate: first, intervalComponents: DateComponents(day: 1)
         )
         do {

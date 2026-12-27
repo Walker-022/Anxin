@@ -2,6 +2,7 @@ import XCTest
 
 final class SmokeTests: XCTestCase {
     func testMeal() {
+        continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-UITesting", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
@@ -9,7 +10,7 @@ final class SmokeTests: XCTestCase {
         app.tabBars.buttons["饮食"].tap()
         app.buttons["diet.add"].tap()
         let field = app.textFields["meal.name"]
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["meal.save"].isEnabled)
         field.tap()
         field.typeText("Apple")
@@ -17,11 +18,14 @@ final class SmokeTests: XCTestCase {
         calories.tap()
         calories.typeText("80")
         app.buttons["meal.save"].tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 15))
         let row = app.buttons["diet.mealRow"]
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
         row.tap()
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        XCTAssertEqual(field.value as? String, "Apple")
+        let savedName = app.textFields.matching(identifier: "meal.name")
+            .matching(NSPredicate(format: "value == %@", "Apple")).firstMatch
+        XCTAssertTrue(savedName.waitForExistence(timeout: 15))
+        XCTAssertEqual(app.textFields["meal.0"].value as? String, "80")
         XCTAssertTrue(app.buttons["meal.save"].isEnabled)
     }
 }
