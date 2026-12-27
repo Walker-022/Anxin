@@ -49,3 +49,19 @@ extension StorageTests {
         XCTAssertNil(cleared.restSetID)
     }
 }
+
+extension StorageTests {
+    @MainActor func testPortionRestoresFromDatabase() throws {
+        let db = try LocalStore.open(temporary: true)
+        let meal = Meal(date: .now, category: "午餐", name: "米饭",
+                        total: Nutrition(kcal: 174), portionGrams: 150)
+        db.mainContext.insert(meal)
+        try db.mainContext.save()
+        let reader = ModelContext(db)
+        let row = try XCTUnwrap(reader.fetch(FetchDescriptor<Meal>()).first)
+        let input = MealInput(total: row.total, weight: row.portionGrams)
+        XCTAssertTrue(input.perHundred)
+        XCTAssertEqual(input.grams, "150")
+        XCTAssertEqual(input.values.first, "116")
+    }
+}

@@ -134,3 +134,57 @@ final class HealthReadSessionTests: XCTestCase {
         XCTAssertNotNil(session.token)
     }
 }
+
+final class MealInputTests: XCTestCase {
+    func testLabelSurvivesReopeningAndResizing() throws {
+        var input = MealInput(total: Nutrition(kcal: 165, protein: 31), weight: 100)
+        input.grams = "150"
+        let saved = try XCTUnwrap(input.total)
+        XCTAssertEqual(saved, Nutrition(kcal: 247.5, protein: 46.5))
+        var reopened = MealInput(total: saved, weight: input.weight)
+        XCTAssertTrue(reopened.perHundred)
+        XCTAssertEqual(reopened.values, ["165", "31", "0", "0"])
+        reopened.grams = "50,5"
+        XCTAssertEqual(try XCTUnwrap(reopened.total).protein, 15.655, accuracy: 0.000001)
+    }
+
+    func testChangingModesDoesNotChangeConsumption() {
+        let saved = Nutrition(kcal: 123.4, protein: 17.522, carbs: 3.3, fat: 0.000001)
+        var input = MealInput(total: saved, weight: 73)
+        for _ in 0..<20 {
+            XCTAssertTrue(input.switchMode(false))
+            XCTAssertEqual(input.total, saved)
+            XCTAssertTrue(input.switchMode(true))
+            XCTAssertEqual(input.total, saved)
+        }
+        input.values[0] = "200"
+        XCTAssertEqual(input.total?.kcal, 146)
+    }
+
+    func testInvalidPortionCannotBeSilentlyReinterpreted() {
+        var input = MealInput(total: Nutrition(kcal: 100), weight: 100)
+        for bad in ["", "0", "-3", "0.001", "1e3", "10001"] {
+            input.grams = bad
+            XCTAssertNil(input.total)
+            XCTAssertFalse(input.switchMode(false))
+            XCTAssertTrue(input.perHundred)
+        }
+        input.grams = "80"
+        input.values[0] = "1.2.3"
+        XCTAssertNil(input.total)
+        XCTAssertFalse(input.switchMode(false))
+    }
+
+    func testLegacyMealAndBlankFields() {
+        let legacy = MealInput(total: Nutrition(kcal: 20))
+        XCTAssertFalse(legacy.perHundred)
+        XCTAssertEqual(legacy.total?.kcal, 20)
+        var input = MealInput()
+        XCTAssertTrue(input.switchMode(true))
+        input.grams = "200"
+        input.values[0] = "125"
+        XCTAssertTrue(input.switchMode(false))
+        XCTAssertEqual(input.values, ["250", "", "", ""])
+        XCTAssertEqual(input.total?.kcal, 250)
+    }
+}

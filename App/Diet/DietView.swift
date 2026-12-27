@@ -11,10 +11,11 @@ final class Meal {
     var protein: Double
     var carbs: Double
     var fat: Double
+    var portionGrams: Double?
 
     var total: Nutrition { Nutrition(kcal: kcal, protein: protein, carbs: carbs, fat: fat) }
 
-    init(date: Date, category: String, name: String, total: Nutrition) {
+    init(date: Date, category: String, name: String, total: Nutrition, portionGrams: Double? = nil) {
         self.date = date
         self.category = category
         self.name = name
@@ -22,6 +23,7 @@ final class Meal {
         self.protein = total.protein
         self.carbs = total.carbs
         self.fat = total.fat
+        self.portionGrams = portionGrams
     }
 }
 
@@ -109,6 +111,9 @@ private struct DietWeek: View {
                 Button { edit = meal } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("\(meal.category) · \(meal.name)").foregroundStyle(.primary)
+                        if let grams = meal.portionGrams {
+                            Text("\(grams.formatted()) 克").font(.caption).foregroundStyle(.secondary)
+                        }
                         Text("\(meal.kcal, specifier: "%.0f") 千卡 · 蛋白质 \(meal.protein, specifier: "%.1f") 克")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }

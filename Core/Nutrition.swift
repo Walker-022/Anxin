@@ -78,3 +78,72 @@ struct MealDay {
         }
     }
 }
+
+/// The database always stores serving totals. A weight enables editing the original label.
+struct MealInput {
+    var values: [String] { didSet { if values != oldValue { original = nil } } }
+    var grams: String { didSet { if grams != oldValue { original = nil } } }
+    private(set) var perHundred: Bool
+    // Keep exact stored totals across display-only toggles and name edits.
+    private var original: Nutrition?
+
+    init(total: Nutrition? = nil, weight: Double? = nil) {
+        values = total.map(Self.fields) ?? Array(repeating: "", count: 4)
+        grams = "100"
+        perHundred = false
+        original = total
+        if let weight, Self.validWeight(weight) {
+            grams = Self.decimal(weight)
+            _ = switchMode(true)
+        }
+    }
+
+    private static func decimal(_ value: Double) -> String {
+        value.formatted(.number.locale(Locale(identifier: "en_US_POSIX"))
+            .grouping(.never).precision(.fractionLength(0...10)))
+    }
+
+    private static func fields(_ value: Nutrition) -> [String] {
+        [value.kcal, value.protein, value.carbs, value.fat].map(decimal)
+    }
+
+    private static func validWeight(_ value: Double) -> Bool {
+        (0.01...10000).contains(value)
+    }
+
+    var weight: Double? {
+        guard let value = Nutrition.parse(grams), Self.validWeight(value) else { return nil }
+        return value
+    }
+
+    private var entered: Nutrition? {
+        let numbers = values.compactMap(Nutrition.parse)
+        guard numbers.count == 4 else { return nil }
+        return Nutrition(kcal: numbers[0], protein: numbers[1], carbs: numbers[2], fat: numbers[3])
+    }
+
+    var total: Nutrition? {
+        if let original { return original.valid ? original : nil }
+        guard var result = entered else { return nil }
+        if perHundred {
+            guard let weight else { return nil }
+            result = result.scaled(by: weight / 100)
+        }
+        return result.valid ? result : nil
+    }
+
+    mutating func switchMode(_ requested: Bool) -> Bool {
+        guard requested != perHundred else { return true }
+        guard let weight, let entered else { return false }
+        let preserved = total
+        if weight != 100 {
+            let converted = entered.scaled(by: requested ? 100 / weight : weight / 100)
+            let fields = Self.fields(converted)
+            guard fields.allSatisfy({ Nutrition.parse($0) != nil }) else { return false }
+            values = zip(values, fields).map { $0.isEmpty ? "" : $1 }
+        }
+        perHundred = requested
+        original = preserved
+        return true
+    }
+}
